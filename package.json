@@ -1,0 +1,48 @@
+{
+  "name": "job-reqs",
+  "version": "1.0.0",
+  "description": "Deterministic TypeScript job-requirement extractor and profile matcher (EN/MS/ZH, zero runtime ML) with an optional offline 5-fold mDeBERTa-v3 verifier",
+  "type": "module",
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
+    }
+  },
+  "files": [
+    "dist/src/",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test \"dist/test/*.test.js\"",
+    "example": "npm run build && node examples/basic.mjs"
+  },
+  "keywords": [
+    "job-description",
+    "requirement-extraction",
+    "skill-matching",
+    "nlp",
+    "typescript",
+    "malaysia",
+    "singapore",
+    "mdeberta"
+  ],
+  "author": "Shrlnrm",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Shrlnrm/job-reqs.git"
+  }
+}
