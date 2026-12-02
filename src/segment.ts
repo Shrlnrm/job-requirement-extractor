@@ -1,0 +1,186 @@
+// Splits a job ad into trimmed substring sentences tagged by section (EN, MS, ZH).
+// Only req, pref, duty, and unstructured (none) sentences emit general requirements; cond emits
+// working conditions only; skip (about us, benefits, apply boilerplate) emits nothing.
+export type SectionKind = 'req' | 'pref' | 'duty' | 'cond' | 'skip' | 'none';
+
+export interface Sentence {
+  text: string;
+  kind: SectionKind;
+  /** True when the line was a bullet or numbered item. */
+  bullet: boolean;
+  /** Cleaned section or inline-field heading active for this sentence, when present. */
+  heading?: string;
+  /** Recruiter / legal boilerplate (kind 'skip'); not a heading, so it does not make an ad structured. */
+  boiler?: true;
+}
+
+const H = (words: string) => new RegExp(`^(?:${words})$`, 'i');
+
+// Matches compound heading templates like "Required competencies and qualifications".
+const TOPIC = String.raw`(?:competenc(?:y|ies)|skill[\s-]?sets?|skills?|qualifications?|certifications?|knowledge|requirements?|(?:work\s+)?experience|capabilit(?:y|ies)|abilit(?:y|ies)|attributes?|qualities|education|languages?)`;
+const TOPICS = String.raw`${TOPIC}(?:\s*(?:,\s*(?:and\s+)?|&|\band\b|\/)\s*${TOPIC})*`;
+
+// Tested against the heading text with bullets, markdown, numbering and a trailing colon removed.
+const HEADINGS: Array<[SectionKind, RegExp]> = [
+  ['pref', H(String.raw`(?:optional\s+${TOPICS}|${TOPICS}\s*\((?:preferred|nice[\s-]to[\s-]haves?|good[\s-]to[\s-]haves?|optional|bonus|added\s+advantages?|advantages?)[^)]*\)|preferred ${TOPICS}|bonus points? for|candidates? should preferably (?:possess|have)|${TOPICS}\s+(?:recommended|preferred)|what (?:makes|will make|would make) you stand out\??|(?:you(?:'|’)?ll|you will) stand out (?:if|with).*|preferred|desired|desirable|bonus|nice[\s-]to[\s-]haves?|good[\s-]to[\s-]haves?|plus(?:es)?|added advantages?|advantages?|preferred (?:qualifications?|skills?|requirements?|experience)|it(?:'|’)?s a plus if.*|bonus points?(?: if.*)?|kelebihan|diutamakan|加分项|优先条件|优先)`)],
+  ['req', H(String.raw`required ${TOPICS}|required (?:technical|core|key|essential|functional|job|role|behavio?ural)\s+${TOPICS}|(?:key|core|technical|job|essential|mandatory|basic|relevant)\s+${TOPICS}|${TOPICS}(?:\s+(?:required|needed|you must have|we(?:'|’)?re looking for|we are looking for))?|(?:minimum|mandatory|basic|essential|key)\s+(?:job\s+)?requirements?(?:\s+and\s+knowledge)?|(?:the\s+)?(?:successful\s+|ideal\s+|right\s+|suitable\s+)?(?:applicants?|candidates?|individuals?|person)(?:\s+(?:profile|requirements?|(?:will|should|must) (?:have|be|possess)(?:\s+the\s+following(?:\s+\w+){0,2})?))?|(?:the\s+)?ideal candidate profile|qualifications? you must have|what you(?:'|’)?ll bring to (?:the|this|our) (?:role|team)|what you know|you should (?:have|be)(?:\s*\/\s*(?:have|be))?|you have the following.*|the experience we(?:'|’)?re looking.*|what (?:we(?:'|’)?re|we are) looking for\s*\(.*\)|kelayakan(?: dan kemahiran| yang diperlukan)|syarat keperluan|(?:work|education|academic|technical|other|additional|specific)(?:\s*(?:\/|&|and)\s*(?:work|education|academic|technical|experience))?\s+requirements?|education|traits|what (?:will|do|should) you bring\??|(?:(?:job|key|minimum|basic|essential|role|position|candidate|general|our|the)\s+)?(?:requirements?|qualifications?|criteria|specifications?)(?:\s*(?:&|and)\s*(?:qualifications?|requirements?|skills?|experience))?|requirements?\s*/\s*qualifications?|(?:skills?|experience)(?:\s*(?:&|and|/)\s*(?:qualifications?|experience|skills?|knowledge|attributes?))*(?: required)?|what (?:we(?:'|’)?re|we are) looking for|what we look for|who (?:you are|we(?:'|’)?re looking for|we are looking for)|about you|you (?:have|bring|are|will need)|what you(?:'|’)?ll (?:need|bring)|what you (?:need|bring|will need|should have)(?: to succeed)?|what (?:you need|it takes)(?: to succeed)?|(?:the )?ideal candidate|(?:the )?ideal candidate (?:will|should) have|candidate profile|must[\s-]haves?|to be successful.*|(?:are you|is this you)\??|your (?:profile|skills|experience|background)|(?:job )?specification|competenc(?:y|ies)|eligibility|syarat(?:[\s-]syarat)?(?: kelayakan| permohonan| am| jawatan)?|kelayakan(?: minimum| akademik)?|keperluan(?: jawatan)?|ciri[\s-]ciri calon|(?:requirements?|qualifications?) (?:of|for) (?:the|our|this|an?) .{2,50}|what .{0,40}\byou(?:(?:'|’)ll| will)? (?:need|bring|have)\b.*|任职要求|任职资格|岗位要求|职位要求|应聘要求|招聘要求|要求|资格|条件`)],
+  ['duty', H(String.raw`get to know the (?:role|job|position)|(?:responsibilities|duties) (?:of|for) (?:the|our|this|an?) .{2,50}|(?:a\s+)?(?:partial\s+)?list of (?:responsibilities|duties)(?: and (?:skills|requirements))?(?: includes?)?|(?:(?:job|key|main|primary|core|role|your|the)\s+)?(?:responsibilit(?:y|ies)|duties|tasks|accountabilit(?:y|ies))(?:\s*(?:&|and)\s*(?:duties|responsibilities|accountabilities))?|job (?:description|scopes?|summary|purpose|overview)|scope(?: of (?:work|role|responsibilit(?:y|ies)))?|role(?: (?:description|overview|summary|purpose))?|the role|about the (?:role|job|position|opportunity)|position (?:summary|overview|description)|what you(?:'|’)?ll (?:do|be doing|work on)|what you will (?:do|be doing)|your (?:role|mission|day|impact)|a day in the life.*|in this role.*|key (?:result areas?|tasks|activities)|success measures(?:\s*\(kpis?\))?|tugas(?:an)?(?: dan tanggungjawab| utama)?|tanggungjawab(?: kerja| jawatan| utama)?|skop (?:kerja|tugas)|deskripsi (?:kerja|jawatan)|bidang tugas|岗位职责|工作职责|工作内容|职位描述|职责`)],
+  ['cond', H(String.raw`job (?:details|info(?:rmation)?|highlights)|other information|additional information|maklumat (?:kerja|jawatan)|(?:working|work|office|operating|business) (?:hours?|days?|schedule|arrangement|location|environment|conditions?)|schedule|shift(?: pattern| schedule|s)?|job type|employment type|location|waktu (?:kerja|bekerja|operasi)|hari (?:kerja|bekerja)|lokasi(?: kerja)?|jenis pekerjaan|工作时间|上班时间|工作地点|工作地址`)],
+  ['skip', H(String.raw`about(?: us| the company| the team| our company| the organi[sz]ation| [A-Z].{0,64})?|who we are|our (?:company|story|mission|values|culture|team|client|benefits?)|company (?:overview|description|profile|background)|(?:employee |our |the )?benefits?(?: (?:&|and) perks)?|perks(?: (?:&|and) benefits)?|what we offer|what(?:'|’)?s in it for you|why (?:join|work (?:with|for)) (?:us|our team|[A-Z][\w&]*)\??|why you(?:'|’)?ll love (?:it|working here)|compensation(?: (?:&|and) benefits)?|remuneration(?: package)?|salary(?: (?:&|and) benefits| package| range)?|we offer|our offer|rewards?|how to apply|to apply|application(?: process)?|interested\??|equal (?:employment )?opportunit(?:y|ies).*|eeo.*|diversity.*|privacy.*|disclaimer|note|important|faedah(?: dan kemudahan)?|kemudahan|ganjaran|gaji(?: dan faedah)?|elaun|tentang (?:kami|syarikat)|mengenai (?:kami|syarikat)|cara memohon|cara mohon|permohonan|福利(?:待遇)?|待遇|薪资|公司简介|关于我们|申请方式|联系方式`)],
+];
+
+const BULLET = /^\s*(?:[-*•·–—▪▫■□►▻✓✔➢➤>○●◦]|\(?\d{1,2}[.)]|\(?[a-zA-Z][.)](?=\s))\s*/;
+const HEADING_LEAD = /^(?:required|essential|key|core|technical|preferred|behavio?ural)\b/i;
+
+function cleanHeading(line: string): string {
+  let h = line.replace(BULLET, '').replace(/[*_#`]+/g, '').replace(/\s+/g, ' ').trim();
+  h = h.replace(/^[[【]\s*(.*?)\s*[\]】]$/, '$1');
+  return h.replace(/\s*[:：\-–—.]+\s*$/, '').trim();
+}
+
+/** The section a line names, or null when the line is content. */
+export function headingKind(line: string): SectionKind | null {
+  const isBullet = BULLET.test(line);
+  const raw = line.replace(BULLET, '').replace(/[*_#`]+/g, '').replace(/\s+/g, ' ').trim().replace(/^[[【]\s*(.*?)\s*[\]】]$/, '$1');
+  const colon = /[:：]\s*$/.test(raw);
+  const h = raw.replace(/\s*[:：\-–—.]+\s*$/, '').trim();
+  if (!h || h.length > 70) return null;
+  for (const [kind, re] of HEADINGS) if (re.test(h)) return kind;
+  // "Technical / Professional Qualifications", "Behavioural & Service Skillsets": a short title that
+  // ends in a requirement topic. Title Case, trailing colon, or an explicit heading lead word, with no
+  // digits, so a bullet such as "Minimum 4 years of related experience" or "• PMP Certification" stays content.
+  const words = h.split(/\s+/);
+  const titleOrLead =
+    words.every((w) => !/^\p{Ll}/u.test(w) || /^(?:and|or|of|in|for|the|a|an|&)$/.test(w)) ||
+    (!isBullet && words.length <= 5 && HEADING_LEAD.test(h));
+  if ((!isBullet || colon) && words.length <= 6 && !/\d/.test(h) && (colon || titleOrLead) && TOPIC_END.test(h)) return 'req';
+  return null;
+}
+const TOPIC_END = new RegExp(String.raw`\b${TOPIC}$`, 'i');
+
+/** One-line fields that state a requirement ("Education: SPM", "Language: Malay"). */
+const REQ_FIELD = /^(?:education(?: level)?|qualifications?|academic qualifications?|pendidikan|tahap pendidikan|licen[cs]es?|lesen|languages?|bahasa|experience|years of experience|pengalaman|skills?|kemahiran|certifications?|学历|语言|经验|技能)$/i;
+
+/** A heading at the start of a line with content after it: "Requirements: SPM, GDL licence". */
+const INLINE_HEADING = /^\s*(?:[*_#]+\s*)?([^:：\n]{2,50}?)\s*(?:[*_]+\s*)?[:：]\s*(?=\S)/;
+
+// Not after "e.g." / "i.e." / "etc." / "approx.": the list goes on.
+/** "… are required.Good command of …": a sentence glued to the next one (case-sensitive, so "Pte.Ltd" stays). */
+const GLUED_END = /(?<=[a-z]{3}[.!?])(?=[A-Z][a-z])/;
+const SENTENCE_END = /(?<=[.!?;。；！？])(?<!\b(?:e\.g|i\.e|eg|ie|etc|approx|vs|no|incl)\.)\s+(?=\S)|\s+(?=•\s)/gi;
+
+/**
+ * Splits `text` (an ad's description) into tagged sentences. Lines before the first heading
+ * are `none` when the ad has no headings, `skip`-like intro (`none` too, but callers filter
+ * company sentences) otherwise.
+ */
+export function segment(text: string): Sentence[] {
+  const out: Sentence[] = [];
+  let kind: SectionKind = 'none';
+  let heading = '';
+  for (const rawLine of String(text || '').split(/\r?\n|\r/)) {
+    let line = rawLine.trim();
+    if (!line) continue;
+    const whole = headingKind(line) ?? colonHeading(line);
+    if (whole) {
+      kind = whole;
+      heading = cleanHeading(line);
+      continue;
+    }
+    const inline = INLINE_HEADING.exec(line);
+    let lineKind = kind;
+    let lineHeading = heading;
+    if (inline) {
+      const inlineBullet = BULLET.test(inline[1]);
+      const inlineLabel = inline[1].replace(BULLET, '').trim();
+      const isReqField = REQ_FIELD.test(inlineLabel);
+      // "Education: …" under "PREFERRED QUALIFICATIONS" is a field of that preferred list.
+      const k = isReqField ? (kind === 'pref' ? 'pref' : 'req') : headingKind(inlineLabel);
+      // "Note : Class 4 License must need" is an ask with a label in front, not a notice.
+      if (k === 'skip' && /^(?:note|important)$/i.test(inlineLabel) && /\b(?:must|required|mandatory|licen[cs]e|need)\b/i.test(line.slice(inline[0].length))) {
+        line = line.slice(inline[0].length).trim();
+      } else if (k) {
+        const ih = cleanHeading(inline[1]);
+        // Inline metadata fields inside a cond block or bulleted sub-labels stay one-line
+        // so they never promote a pref or duty section into req.
+        if (inlineBullet && !isReqField) {
+          lineKind = k === 'req' && (kind === 'pref' || kind === 'duty') ? kind : k;
+          lineHeading = ih || heading;
+        } else if (k === 'cond' || k === 'skip' || kind === 'cond') {
+          lineKind = k;
+          lineHeading = ih || heading;
+        } else {
+          kind = lineKind = k;
+          heading = lineHeading = ih || heading;
+        }
+        line = line.slice(inline[0].length).trim();
+      }
+    }
+    const bullet = BULLET.test(line);
+    const body = line.replace(BULLET, '');
+    for (const piece of body.split(SENTENCE_END).flatMap((p) => p.split(GLUED_END))) {
+      const s = piece.replace(/^[•\s]+/, '').trim();
+      if (s.length < 2) continue;
+      if (BOILERPLATE.test(s) || companyLine(s)) out.push({ text: s, kind: 'skip', bullet, ...(lineHeading ? { heading: lineHeading } : {}), boiler: true });
+      else out.push({ text: s, kind: lineKind, bullet, ...(lineHeading ? { heading: lineHeading } : {}) });
+    }
+  }
+  tagLists(out);
+  return out;
+}
+
+// Eight or more consecutive bare 1-4 word bullets are treated as a broad tag list (preferred).
+function tagLists(out: Sentence[]): void {
+  const bare = (x: Sentence) => x.bullet && (x.kind === 'req' || x.kind === 'none') && /^[\p{Lu}(][^.:;!?]*;?$/u.test(x.text) && x.text.split(/\s+/).length <= 4;
+  for (let i = 0; i < out.length; ) {
+    let j = i;
+    while (j < out.length && bare(out[j])) j++;
+    if (j - i >= 8) for (let k = i; k < j; k++) out[k].kind = 'pref';
+    i = Math.max(j, i + 1);
+  }
+}
+
+/**
+ * A short line ending in ":" that no heading rule names: "What you need to have:" (req),
+ * "We will count on you to:" (duty), "Why join our team:" (skip). Field lines with a value
+ * after the colon never get here.
+ */
+export function colonHeading(line: string): SectionKind | null {
+  const h = line.replace(BULLET, '').replace(/[*_#`]+/g, '').trim();
+  // "Candidates with any of the following training are preferred:" opens a preferred list.
+  if (/[:：]$/.test(h) && h.length <= 100 && /\b(?:preferred|preferably|an? (?:added )?advantage|a plus|bonus|nice to have|good to have)\b/i.test(h)) return 'pref';
+  if (!/[:：]$/.test(h) || h.length > 60) return null;
+  if (/\bwhy\b|\b(?:we|what we) offer\b|\bbenefits?\b|\bperks\b/i.test(h)) return 'skip';
+  if (/\bservices?\s+required\b/i.test(h)) return 'duty';
+  if (!BULLET.test(line) && !/\d/.test(h) && /\b(?:need|must|should|have|bring|looking for|requir\w*|qualifi\w*|skills?|experience|expect from you)\b/i.test(h)) return 'req';
+  if (!/\d/.test(h) && /\b(?:count on you|you(?:'|’)?ll|you will|do|doing|responsib\w*|duties|tasks|key performance indicators(?:\s*\(kpis?\))?)\b/i.test(h)) return 'duty';
+  return null;
+}
+
+// Recruiter, EA licence, PDPA/privacy, AI-screening, EEO, and apply boilerplate.
+const BOILERPLATE = new RegExp(
+  [
+    String.raw`\bEA\s*(?:Licen[cs]e|Lic\.?|No\.?|Reg(?:istration)?\.?|Personnel)\b`,
+    String.raw`\b(?:Registration|Reg\.?|CEI|Licen[cs]e)\s*No\.?\s*[:.]?\s*R?\d`,
+    String.raw`\b\d{2}[CS]\d{4}\b`,
+    String.raw`\(R\d{6,9}\)|\bR\d{7,9}\b`,
+    String.raw`\bpersonal (?:data|information)\b|\bPDPA\b|\be2i\b|\bdata protection\b|\bprivacy (?:policy|notice|statement)\b|\bsocial security number\b|\b(?:licen[cs]e|passport) (?:number|information)\b|\baccommodations? (?:needed|requests?)\b|\breasonable accommodation`,
+    String.raw`\bwe may use (?:artificial intelligence|AI)\b|\brecruitment (?:and hiring |& hiring )?(?:process|services|scams?|purposes|partners|agenc\w*|fees?|communications?)\b|\bplacement services\b|\bautomated employment decision\b|\bAEDT\b|\blegitimate (?:recruitment|job offers?|communications?)\b|\bofficial [\w\s]{0,30}channels\b|\bsign up\b[^.;]{0,60}\b(?:jobs?|alerts?|info|newsletter|career tips)\b`,
+    String.raw`\bequal (?:employment )?opportunit|\bnon-?discriminat|\bTripartite Guidelines\b|\bFair Employment\b|\bregardless of (?:age|race|gender|religion)`,
+    String.raw`\b(?:send|email|e-mail|submit|forward|whatsapp|attach)\b[^.;]{0,40}\b(?:resume|résumé|cv|application)s?\b|\b(?:resume|cv)\b[^.;]{0,40}\b(?:to|at)\s+\S+@|\binterested (?:applicants|candidates|parties)\b|\bonly shortlisted\b|\bclick (?:on )?(?:the )?["“]?apply|\bapply (?:now|today|online|via|through|here)\b`,
+    String.raw`\bwalking distance\b|\b(?:near|nearby|next to|close to|beside|minutes? (?:walk )?from)\s+(?:the\s+)?(?:MRT|LRT|bus (?:stop|interchange))`,
+  ].join('|'),
+  'i'
+);
+
+const COMPANY_SUFFIX = /\b(?:Pte\.?\s*Ltd|Sdn\.?\s*Bhd|Berhad|PLT|LLP|Pte|Ltd|Inc|PAC)\b\.?/;
+const ASKS = /\b(?:must|able|ability|experience|require|knowledge|skills?|proficien|familiar|candidates?|you)\b/i;
+// Short line that only names a company entity ("Acme Staffing Pte Ltd (Healthcare)").
+function companyLine(s: string): boolean {
+  return s.length <= 100 && COMPANY_SUFFIX.test(s) && !ASKS.test(s);
+}
+
+/** True when any heading was found (the ad is structured). */
+export function hasHeadings(sentences: Sentence[]): boolean {
+  return sentences.some((s) => s.kind !== 'none' && !s.boiler);
+}
