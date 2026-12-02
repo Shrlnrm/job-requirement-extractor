@@ -1,7 +1,7 @@
 {
-  "name": "job-reqs",
+  "name": "job-requirement-extractor",
   "version": "1.0.0",
-  "description": "Deterministic TypeScript job-requirement extractor and profile matcher (EN/MS/ZH, zero runtime ML) with an optional offline 5-fold mDeBERTa-v3 verifier",
+  "description": "TypeScript job-requirement extractor and profile matcher (EN/MS/ZH, no LLM) with an optional offline mDeBERTa-v3 verifier",
   "type": "module",
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
@@ -43,6 +43,6 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Shrlnrm/job-reqs.git"
+    "url": "https://github.com/Shrlnrm/job-requirement-extractor.git"
   }
 }

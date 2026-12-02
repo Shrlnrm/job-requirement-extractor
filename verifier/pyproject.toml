@@ -1,5 +1,5 @@
 [project]
-name = "job-reqs-verifier"
+name = "job-requirement-extractor-verifier"
 version = "1.0.0"
 description = "Offline 5-fold mDeBERTa-v3 verifier for working conditions and skills"
 requires-python = ">=3.11"

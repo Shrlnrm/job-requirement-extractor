@@ -1,6 +1,6 @@
 # verifier
 
-Optional Python scripts for running a small local `mDeBERTa-v3` model offline alongside `job-reqs`.
+Optional Python scripts for running a small local `mDeBERTa-v3` model offline alongside `job-requirement-extractor`.
 
 ## Why
 
@@ -8,7 +8,7 @@ The TypeScript rules catch straightforward requirements well, but job ads descri
 
 ## How it works
 
-1. You run `job-reqs` on your job ads to split them into sentences and get the initial rule matches.
+1. You run `job-requirement-extractor` on your job ads to split them into sentences and get the initial rule matches.
 2. `cands.py` pulls candidate sentences that might mention a working condition or a rule-matched skill.
 3. `train_models.py` trains 5-fold `mDeBERTa-v3` models on your labelled JSONL file and picks score thresholds automatically. If a step does not improve on plain rules, it turns itself off.
 4. `verify.py` scores new ads in batches and saves compact `{ actions, add }` results into a SQLite database (`ml_verify` table). Your TypeScript code can then pass those results into `mergeModelItems()`.

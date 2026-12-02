@@ -1,4 +1,4 @@
-# job-reqs
+# job-requirement-extractor
 
 A TypeScript library that reads raw job descriptions (in English, Malay, or Chinese) and pulls out the actual requirements: driving licences, permits, languages, education level, years of experience, skills, and working conditions (like shifts or travel). It can also compare those requirements against a candidate's profile.
 
@@ -28,7 +28,7 @@ npm run example
 ### 1. Extract requirements from a job ad
 
 ```ts
-import { extractRequirements } from 'job-reqs';
+import { extractRequirements } from 'job-requirement-extractor';
 
 const ad = `
 About us
@@ -59,7 +59,7 @@ const reqs = extractRequirements({
 ### 2. Match a candidate profile against a job
 
 ```ts
-import { buildReqProfile, matchRequirements } from 'job-reqs';
+import { buildReqProfile, matchRequirements } from 'job-requirement-extractor';
 
 const profile = buildReqProfile({
   licences: ['licence:my-gdl', 'licence:my-e'],
@@ -79,7 +79,7 @@ Each item in `match.items` is marked `held`, `missing`, `possible` (candidate on
 This repo includes a 230-item starter list (`src/starter-taxonomy.json`) covering Malaysia/Singapore licences, common permits, languages, working conditions, and basic skills. You can swap in your own list at startup:
 
 ```ts
-import { configureConcepts, extractRequirements, resetConcepts } from 'job-reqs';
+import { configureConcepts, extractRequirements, resetConcepts } from 'job-requirement-extractor';
 
 configureConcepts([
   {
