@@ -96,7 +96,7 @@ resetConcepts();
 
 ## Optional offline verifier (`verifier/`)
 
-Plain rules work well for licences, education, languages, and years, but they miss working conditions written in unusual phrasing. The `verifier/` folder has Python scripts to train and run a small local `mDeBERTa-v3` model offline (in our own tests on 400 ads, it raised working-condition recall from 63% to 85% while keeping precision at 90%).
+Plain rules work well for licences, education, languages, and years, but they miss working conditions written in unusual phrasing. The `verifier/` folder has Python scripts to train and run a small local `mDeBERTa-v3` model offline (in my own tests on 400 ads, it raised working-condition recall from 63% to 85% while keeping precision at 90%).
 
 If you use it, pass its output into `mergeModelItems(base, ad, [], verifyResult)`. See `verifier/README.md` for setup steps.
 
