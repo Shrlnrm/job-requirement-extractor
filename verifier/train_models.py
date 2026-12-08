@@ -410,7 +410,7 @@ def _finalize_cond_nli(
     base_fp = sum(len(rule_r_by_ad[ai] - gold_by_ad[ai]) for ai in range(len(ads)))
     base_fn = sum(len(gold_by_ad[ai] - rule_r_by_ad[ai]) for ai in range(len(ads)))
     bp, br, bf1 = prf(base_tp, base_fp, base_tp + base_fn)
-    print(f"\ncond-nli Rules v8 BASELINE on TRAIN: P={100*bp:.2f}% R={100*br:.2f}% F1={100*bf1:.2f}% (TP={base_tp} FP={base_fp} FN={base_fn})", flush=True)
+    print(f"\ncond-nli Rules v9 BASELINE on TRAIN: P={100*bp:.2f}% R={100*br:.2f}% F1={100*bf1:.2f}% (TP={base_tp} FP={base_fp} FN={base_fn})", flush=True)
 
     print("\n--- COND-NLI 5-FOLD OOF STANDALONE (ZERO RULES) ---", flush=True)
     for thr in (0.45, 0.50, 0.55, 0.60, 0.70, 0.75, 0.80, 0.85, 0.90):
@@ -498,7 +498,7 @@ def _finalize_cond_nli(
 
 
 def recalibrate_cond_from_saved(ads: list[dict], idx: ConceptIndex, existing_losses: list[float]) -> dict:
-    """Runs OOF inference using saved verifier/models/cond-nli/fold_{0..4}.pt and recalibrates cond_thr."""
+    """Runs OOF inference using saved verifier/models/cond-nli/fold_{0..4}.pt and recalibrates cond_thr (~5s)."""
     rows, gold_by_ad, rule_r_by_ad, rule_any_by_ad, total_gold = _build_cond_rows(ads, idx)
     oof_probs, _, canon_order = _eval_saved_5fold(ads, rows, COND_NLI_DIR, MAX_LEN_COND, "cond-nli", binary=True)
     return _finalize_cond_nli(ads, rows, gold_by_ad, rule_r_by_ad, rule_any_by_ad, total_gold, oof_probs, existing_losses, canon_order)
@@ -639,7 +639,7 @@ def _build_skill_rows(ads: list[dict], idx: ConceptIndex) -> tuple[list[dict], n
     bp, br, bf1 = prf(base_tp, base_fp, gold_r_total)
     print(
         f"\nskill-ce rule cands={len(rows)} (gold_r={gold_r_total})\n"
-        f"Rules v8 BASELINE on TRAIN: P={100*bp:.2f}% R={100*br:.2f}% F1={100*bf1:.2f}% (TP={base_tp} FP={base_fp})",
+        f"Rules v9 BASELINE on TRAIN: P={100*bp:.2f}% R={100*br:.2f}% F1={100*bf1:.2f}% (TP={base_tp} FP={base_fp})",
         flush=True,
     )
     for src in ("rule:r", "rule:p"):
@@ -714,11 +714,26 @@ def _finalize_skill_verifier(
             t_prom_p = thr
             tp_p, fp_p = tp, fp
 
+    print("\n--- SKILL-CE SPECIALIST 5-FOLD OOF: rule:p DROP SWEEP ---", flush=True)
+    p_base_tp = sum(1 for i in p_idx if y_all[i] != CANON_DROP)
+    p_base_fp = sum(1 for i in p_idx if y_all[i] == CANON_DROP)
+    _, _, p_base_f1 = prf(p_base_tp, p_base_fp, p_base_tp)
+    t_drop_p = 1.01
+    best_p_f1 = p_base_f1
+    for thr in (0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90):
+        tp = sum(1 for i in p_idx if oof_probs[i, CANON_DROP] < thr and y_all[i] != CANON_DROP)
+        fp = sum(1 for i in p_idx if oof_probs[i, CANON_DROP] < thr and y_all[i] == CANON_DROP)
+        p_prec, p_rec, p_f1 = prf(tp, fp, p_base_tp)
+        print(f"  t_drop_p>={thr:.2f}: TP={tp} ({tp-p_base_tp:+d}) FP={fp} ({fp-p_base_fp:+d}) P={100*p_prec:.2f}% R={100*p_rec:.2f}% F1={100*p_f1:.2f}%", flush=True)
+        if p_rec >= 0.90 and p_f1 > best_p_f1 + 0.002:
+            best_p_f1 = p_f1
+            t_drop_p = thr
+
     tot_tp = tp_r + tp_p
     tot_fp = fp_r + fp_p
     oof_p, oof_r, oof_f1 = prf(tot_tp, tot_fp, gold_r_total)
-    thrs = {"t_keep_r": t_keep_r, "t_prom_p": t_prom_p, "t_add_lex": 1.01, "t_add_stem": 1.01}
-    skill_enabled = bool(t_keep_r > 0.0 or t_prom_p <= 1.0)
+    thrs = {"t_keep_r": t_keep_r, "t_prom_p": t_prom_p, "t_drop_p": t_drop_p, "t_add_lex": 1.01, "t_add_stem": 1.01}
+    skill_enabled = bool(t_keep_r > 0.0 or t_prom_p <= 1.0 or t_drop_p <= 1.0)
     print(
         f"\nskill-ce SELECTED: mode=direct enabled={skill_enabled} thrs={thrs} -> "
         f"P={100*oof_p:.2f}% R={100*oof_r:.2f}% F1={100*oof_f1:.2f}% (dP={100*(oof_p-bp):+.2f}, dR={100*(oof_r-br):+.2f})",
@@ -745,7 +760,7 @@ def _finalize_skill_verifier(
 
 
 def recalibrate_skill_from_saved(ads: list[dict], idx: ConceptIndex, existing_losses: list[float]) -> dict:
-    """Runs OOF inference using saved verifier/models/skill-ce/fold_{0..4}.pt and recalibrates thresholds."""
+    """Runs OOF inference using saved verifier/models/skill-ce/fold_{0..4}.pt and recalibrates thresholds (~12s)."""
     rows, y_all, src_all, gold_r_total, base_tp, base_fp, bp, br, bf1 = _build_skill_rows(ads, idx)
     oof_probs, _, canon_order = _eval_saved_5fold(ads, rows, SKILL_CE_DIR, MAX_LEN_SKILL, "skill-ce", binary=False)
     return _finalize_skill_verifier(rows, y_all, src_all, gold_r_total, base_tp, base_fp, bp, br, bf1, oof_probs, existing_losses, canon_order)
@@ -922,7 +937,7 @@ def main() -> None:
 
     concepts_sha = hashlib.sha1(CONCEPTS_PATH.read_bytes()).hexdigest()[:8]
     meta_json = {
-        "mv": f"mdeberta-nli-5f.v4c.{concepts_sha}",
+        "mv": f"mdeberta-nli-5f.v4d.{concepts_sha}",
         "enabled": bool(skill_res["skill_enabled"] or add_res["skill_add_enabled"] or cond_res["cond_enabled"]),
         "skill_enabled": skill_res["skill_enabled"],
         "skill_add_enabled": add_res["skill_add_enabled"],

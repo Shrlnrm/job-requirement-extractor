@@ -160,11 +160,12 @@ def main() -> int:
     idx = ConceptIndex()
 
     t_prom_p_cfg = float(meta.get("thresholds", {}).get("t_prom_p", 1.01))
+    t_drop_p_cfg = float(meta.get("thresholds", {}).get("t_drop_p", 1.01))
     skill_cands: list[tuple[int, dict]] = []
     if skill_enabled:
         for ai, ad in enumerate(todo):
             for c in idx.generate_rule_cands(ad):
-                if c["src"] == "rule:r" or t_prom_p_cfg <= 1.0:
+                if c["src"] == "rule:r" or t_prom_p_cfg <= 1.0 or t_drop_p_cfg <= 1.0:
                     skill_cands.append((ai, c))
 
     add_cands: list[tuple[int, dict]] = []
@@ -228,6 +229,7 @@ def main() -> int:
             thrs = meta["thresholds"]
             t_keep_r = float(thrs["t_keep_r"])
             t_prom_p = float(thrs["t_prom_p"])
+            t_drop_p = float(thrs.get("t_drop_p", 1.01))
             for i, (ai, c) in enumerate(skill_cands):
                 pr = float(scores[i, CANON_REQ])
                 src = c["src"]
@@ -238,6 +240,8 @@ def main() -> int:
                 elif src == "rule:p":
                     if pr >= t_prom_p:
                         per_ad_actions[ai].append({"id": c["cid"], "action": "promote_r"})
+                    elif float(scores[i, CANON_DROP]) >= t_drop_p:
+                        per_ad_actions[ai].append({"id": c["cid"], "action": "drop"})
 
         if skill_add_enabled and add_cands:
             add_probs, _ = infer_5fold(
