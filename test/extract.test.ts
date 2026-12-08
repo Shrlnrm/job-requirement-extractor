@@ -329,7 +329,7 @@ test('v6 accuracy: condition patterns, blocks, strength rules, education & 6 mon
   has(gen, 'p:skill:data-analysis');
   has(gen, 'p:skill:microsoft-excel');
 
-  // Microsoft Office kept alongside named apps.
+  // Microsoft Office kept alongside named apps (label-rules 3.5).
   const office = ids('Requirements:\n- Proficient in Microsoft Office applications, including Word, Excel, and PowerPoint');
   for (const x of ['r:skill:microsoft-office', 'r:skill:microsoft-word', 'r:skill:microsoft-excel', 'r:skill:microsoft-powerpoint']) has(office, x);
 
@@ -466,7 +466,7 @@ test('v8 precision & recall: gate guards, Teams context, coordinated skills, and
   has(excIn, 'r:skill:microsoft-excel');
   lacks(excIn, 'microsoft-office');
 
-  // Word processing not Microsoft Word; (is advantage) bracket pref; EXAMPLES umbrella stripping; collate duty verb
+  // Word processing not Microsoft Word; (is advantage) bracket pref; label-rules §4.2 EXAMPLES; collate duty verb
   lacks(ids('Requirements:\n- Proficient in word processing, spreadsheet, and presentation applications.'), 'microsoft-word');
   has(ids('Requirements:\n- Proficient in MS Office applications, such as Word, Excel, PowerPoint, etc. (is advantage)'), 'p:skill:microsoft-excel');
   const obs = ids('Requirements:\n- Experience with observability and logging tools including CloudWatch, Splunk\n- Experience with AWS data services such as Amazon S3\n- Experience with accounting software (e.g., Xero)');
@@ -478,7 +478,7 @@ test('v8 precision & recall: gate guards, Teams context, coordinated skills, and
   has(obs, 'r:skill:xero');
   has(ids('Requirements:\n- Collate data and statistics and prepare information for reporting purposes.'), 'p:skill:statistics');
 
-  // v8 recall fixes: DB_CTX Oracle, SKILL_LIST_PREFIX colon lists, clean aliases
+  // v8 recall fixes: DB_CTX Oracle, SKILL_LIST_PREFIX colon lists, clean TRAIN aliases
   has(ids('Requirements:\n- Experience with relational SQL databases (PostgreSQL / Oracle)'), 'r:skill:oracle-database');
   lacks(ids('Requirements:\n- Experience with Oracle ERP Cloud'), 'oracle-database');
   const prog = ids('Programming: Python, C++, HTML');
@@ -510,7 +510,7 @@ test('v8 precision & recall: gate guards, Teams context, coordinated skills, and
   lacks(guardFp, 'microsoft-access');
   lacks(guardFp, 'food-safety');
 
-  // Umbrella stripping and quote-priority checks
+  // v3g surgical precision & quote-priority fixes
   const wmsEx = ids('Requirements:\n- Foundational computer skills including use of WMS');
   has(wmsEx, 'r:tool:wms');
   lacks(wmsEx, 'microsoft-office');
@@ -527,7 +527,7 @@ test('v8 precision & recall: gate guards, Teams context, coordinated skills, and
   assert.equal(procReq?.s, 'r');
   assert.equal(procReq?.q, 'Procurement');
 
-  // Warehouse & agency footer guards
+  // v3j surgical warehouse & agency footer guards
   const compParens = ids('Requirements:\n- Computer literate (MS Office, particularly Excel).');
   has(compParens, 'r:skill:microsoft-excel');
   lacks(compParens, 'microsoft-office');
@@ -535,7 +535,7 @@ test('v8 precision & recall: gate guards, Teams context, coordinated skills, and
   has(compBasic, 'r:skill:microsoft-office');
   has(compBasic, 'r:skill:microsoft-excel');
   lacks(ids('Requirements:\n- Team C: Wednesday, Thursday, Friday, Saturday'), 'skill:c');
-  lacks(ids('Requirements:\n- SG Rehab Recruitment Division\n- Recruitment Consultant'), 'skill:recruitment');
+  lacks(ids('Requirements:\n- Northstar Rehab Recruitment Division\n- Recruitment Consultant'), 'skill:recruitment');
   lacks(ids('Requirements:\n- Understanding of multi-entity frameworks and corporate structures'), 'entity-framework');
   lacks(ids('Requirements:\n- Familiarity with data platform concepts: metadata, catalogues, and access controls.'), 'security-patrol');
   lacks(ids('Requirements:\n- Strong analytical skills with the ability to interpret data.'), 'data-analysis');
@@ -543,4 +543,68 @@ test('v8 precision & recall: gate guards, Teams context, coordinated skills, and
   has(compIe, 'r:skill:microsoft-excel');
   has(compIe, 'r:skill:microsoft-word');
   lacks(compIe, 'microsoft-office');
+});
+
+test('v9 rules: MS/ZH families, glued headings, licences, languages, years, education, PDPA, and physical conditions', () => {
+  assert.equal(familyOf('Pemandu Lorry / Kelindan'), 'driver / delivery');
+  assert.equal(familyOf('Jurutera Mekanikal'), 'engineering (non-software)');
+  assert.equal(familyOf('Juruteknik Kilang'), 'production / factory');
+  assert.equal(familyOf('仓库管理员'), 'forklift / warehouse');
+  assert.equal(familyOf('会计师'), 'finance / accounting');
+  assert.equal(familyOf('护士'), 'healthcare');
+
+  const glued = segment('JOBREQUIREMENTS\n- Must have Class 3 licence\nGET TO KNOW US\n- We are a leading firm');
+  assert.ok(glued.some((s) => s.kind === 'req' && s.text.includes('Class 3')));
+  assert.ok(glued.some((s) => s.kind === 'skip' && s.text.includes('leading firm')));
+
+  lacks(ids('Requirements:\n- Join Bonus $500 (Night Shift)'), 'condition:night-shift');
+  lacks(ids('Requirements:\n- UK hours (3pm-12am)'), 'condition:night-shift');
+  lacks(ids('Requirements:\n- 星期六、星期日及公共假期休息'), 'condition:weekend');
+  has(ids('Requirements:\n- Six-day work week required'), 'r:condition:weekend');
+  has(ids('Requirements:\n- Boleh bekerja berdiri dan ada kenderaan sendiri'), 'r:condition:standing');
+  has(ids('Requirements:\n- Boleh bekerja berdiri dan ada kenderaan sendiri'), 'r:condition:own-transport');
+
+  const zhLic = ids('入职要求:\n- 必须持有3类驾驶执照，会中英文沟通', 'SG');
+  has(zhLic, 'r:licence:sg-3');
+  has(zhLic, 'r:language:mandarin');
+  has(zhLic, 'r:language:english');
+
+  const myLicParens = ids('Syarat:\n- Mempunyai lesen kereta (D) atau motosikal (B2/B)', 'MY');
+  has(myLicParens, 'r:licence:my-d');
+  has(myLicParens, 'r:licence:my-b2#');
+  has(myLicParens, 'r:licence:my-b#');
+
+  has(ids('入职要求:\n- 至少一年以上相关工作经验，大专文凭'), 'r:experience:years');
+  assert.equal(extractRequirements({ description: '入职要求:\n- 至少一年以上相关工作经验，大专文凭' }).r.find((x) => x.id === 'experience:years')?.n, 1);
+  assert.equal(extractRequirements({ description: 'Syarat:\n- Pengalaman 1 @ 2 tahun dalam bidang berkaitan' }).r.find((x) => x.id === 'experience:years')?.n, 1);
+  has(ids('Requirements:\n- 2 years experience or open to fresh graduates'), 'p:experience:years');
+  lacks(ids('Requirements:\n- Polytechnic Graduates are welcome!'), 'education:diploma');
+
+  has(ids("Syarat:\n- Mempunyai lesen memandu 'D'.", 'MY'), 'r:licence:my-d');
+  has(ids('入职要求:\n- 司机必须自备货车（Class 3 驾照）。', 'SG'), 'r:licence:sg-3');
+  lacks(ids('工作范围:\n- 根据教学计划进行中文教学课程'), 'language:mandarin');
+  has(ids('入职要求:\n- 具备优秀的中英文书面及口头沟通能力将是巨大优势。'), 'p:language:mandarin');
+  has(ids('入职要求:\n- 具多媒体设计或相关科系文凭'), 'r:education:diploma');
+  has(ids('入职要求:\n- 理工学院或本科学位'), 'r:education:diploma#');
+  has(ids('入职要求:\n- 理工学院或本科学位'), 'r:education:bachelor#');
+  has(ids('入职要求:\n- 3年以上传统金融行业销售经验，有加密行业经验者优先'), 'r:experience:years');
+  has(ids('Requirements:\n- Min 2 years of retail sales experience, preferably in the Beauty Industry is a PLUS'), 'r:experience:years');
+  lacks(ids('个人资料数据：姓名、别名、个人联系方式、驾驶执照、移民身份。'), 'licence:driving');
+
+  has(ids('Syarat:\n- Mahir menggunakan komputer dan lukisan pelan'), 'r:skill:microsoft-office');
+  has(ids('Syarat:\n- Mahir menggunakan komputer dan lukisan pelan'), 'r:skill:blueprint-reading');
+  has(ids('Requirements:\n- Valid ISO 14001 and bizSAFE Level 3 certification'), 'r:permit:iso-14001');
+  has(ids('Requirements:\n- Valid ISO 14001 and bizSAFE Level 3 certification'), 'r:permit:sg-bizsafe');
+  lacks(ids('Requirements:\n- Give consent to GMP Group for processing'), 'skill:gmp');
+
+  const physMsZh = ids('Syarat:\n- Sihat tubuh badan, sanggup mengangkat barang berat dan kerja malam\n- 需搬重物及配合加班');
+  has(physMsZh, 'r:condition:heavy-lifting');
+  has(physMsZh, 'r:condition:night-shift');
+  has(physMsZh, 'r:condition:overtime');
+  const physMs2 = ids('Syarat:\n- Mengangkat barang berat, bekerja dalam sistem syif, kerja luar\n- Ada kenderaan sendiri dan kerja lebih masa');
+  has(physMs2, 'r:condition:heavy-lifting');
+  has(physMs2, 'r:condition:shift');
+  has(physMs2, 'r:condition:outdoor');
+  has(physMs2, 'r:condition:own-transport');
+  has(physMs2, 'r:condition:overtime');
 });
