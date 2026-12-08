@@ -5,7 +5,7 @@ import type { JobReqs, Req, ReqType, Strength } from './types.js';
 
 // Deterministic rules + taxonomy requirement extractor (EN, MS, ZH).
 // Every emitted requirement includes a verbatim substring quote from the job ad.
-export const RULES_VERSION = 8;
+export const RULES_VERSION = 9;
 
 export interface ExtractInput {
   title?: string;
@@ -164,15 +164,24 @@ export function dictionaryHits(s: string, shouting = false, names?: Set<string>)
       hits.push({ id: 'skill:oracle-database', t: 'skill', start: om.index, end: om.index + om[0].length });
     }
   }
+  const biZh = /中英文|中巫文/.exec(s);
+  if (biZh) {
+    if (!hits.some((h) => h.id === 'language:mandarin')) {
+      hits.push({ id: 'language:mandarin', t: 'language', start: biZh.index, end: biZh.index + 1 });
+    }
+    if (biZh[0] === '中巫文' && !hits.some((h) => h.id === 'language:malay')) {
+      hits.push({ id: 'language:malay', t: 'language', start: biZh.index + 1, end: biZh.index + 3 });
+    }
+  }
   return hits;
 }
 
-const PREFERRED = /\b(?:highly valued|(?:is|are|will be) valued|(?:would be |is )?beneficial|an asset|advantage(?:ous)?|added advantage|an advantage|preferred|preferably|preferable|a plus|is a plus|plus point|bonus|nice[\s-]to[\s-]have|good[\s-]to[\s-]have|desirable|desired|ideally|would be great|not mandatory|optional|diutamakan|kelebihan|digalakkan|lebih baik|encouraged to apply|preference (?:will be given|for|to))\b|\badvantag\w*…|优先|加分|者佳/i;
+const PREFERRED = /\b(?:highly valued|(?:is|are|will be) valued|(?:would be |is )?beneficial|an asset|advantage(?:ous)?|added advantage|an advantage|preferred|preferably|preferable|a plus|is a plus|plus point|bonus|nice[\s-]to[\s-]have|good[\s-]to[\s-]have|desirable|desired|ideally|would be great|not mandatory|optional|diutamakan|kelebihan|digalakkan|lebih baik|encouraged to apply|preference (?:will be given|for|to))\b|\badvantag\w*…|优先|加分|者佳|优势|加分项|为佳/i;
 const NEGATED = /\b(?:no|not|non|tidak|tak|tanpa|without|never)\b[^.;]{0,40}?\b(?:required|needed|necessary|needed|a must|perlu|diperlukan|wajib|mandatory)\b|\b(?:no need (?:for|to have)|don(?:'|’)?t need|do not need|not required|not necessary|no (?:prior )?(?:experience|licen[cs]e|qualifications?) (?:required|needed|necessary))\b|无需|不需要|不需|不必|不限/i;
 const CANDIDATE = /\b(?:must|required|requirement|candidates?|applicants?|you (?:have|must|should|will need|need)|need(?:s|ed)? to|should (?:have|be|possess)|ability to|able to|minimum|at least|posses+|hold(?:s|ing)? a|mandatory|compulsory|essential|familiar|knowledge of|experience (?:in|with)|proficien\w*|fluen\w*|wajib|mesti|perlu|harus|boleh|mampu|mempunyai|memiliki|calon|必须|需要|需|要求|能够|会)\b/i;
 const COMPANY_OR_BENEFIT = /\b(?:we are|we're|we have|our (?:company|team|client|mission|products?|people|culture|office|values?)|we offer|we provide|you will (?:get|enjoy|receive|be rewarded)|benefits?|allowances?|epf|socso|kwsp|perkeso|eis|cpf|medical (?:benefits?|card|coverage|insurance|leave)|annual leave|bonus(?:es)?|commissions?|incentives?|salary|gaji|elaun|insurance coverage|free (?:meals?|parking|lunch)|(?:accommodation|hostel|transport(?:ation)?|meals?|uniforms?) (?:is |are |will be )?provided|provided by (?:the )?company|disediakan|equal opportunit|apply now|send (?:your )?(?:resume|cv)|whatsapp|call us|contact us|(?:sdn\.?\s*bhd|pte\.?\s*ltd|berhad|ltd|inc|plc|group|company|firm|agency|organi[sz]ation)\.?\s+(?:is|was|has|offers?|provides?|specialises|specializes|operates|serves|was founded|has been)|(?:founded|established|headquartered) in|leading (?:provider|company|supplier|manufacturer)|(?:one of the|is a) (?:leading|largest|fastest)|(?:is|are) an? (?:national|established|global|regional|reputable|well-established|award-winning|non-profit)|^an? (?:established|leading|reputable|well-established) \w+ (?:company|firm|group|organi[sz]ation)|your journey begins)\b|福利|包吃|包住|提供住宿/i;
 const SKILL_TYPES: ReadonlySet<ReqType> = new Set(['skill', 'tool']);
-const LANGUAGE_CUE = /\b(?:speak(?:s|ing|ers?)?|spoken|written|write|writing|read(?:ing)?|fluen(?:t|cy)|proficien(?:t|cy)|command of|bilingual|trilingual|multilingual|languages?|communicat\w*|converse|conversant|native|bertutur|bercakap|berkomunikasi|fasih|penguasaan|bahasa)\b|语言|流利|会说|能说|沟通|口语|书写/i;
+const LANGUAGE_CUE = /\b(?:speak(?:s|ing|ers?)?|spoken|written|write|writing|read(?:ing)?|fluen(?:t|cy)|proficien(?:t|cy)|command of|bilingual|trilingual|multilingual|languages?|communicat\w*|converse|conversant|native|bertutur|bercakap|berkomunikasi|fasih|penguasaan|bahasa)\b|语言|流利|会说|能说|沟通|口语|书写|通晓|双语|三语|中英文|中巫文/i;
 
 /** Licence classes: read by pattern because a bare "D" or "3" means nothing. */
 const MY_CLASS = String.raw`(?:B2|B|DA|D|E1|E2|E|GDL|PSV)`;
@@ -180,12 +189,13 @@ const SG_CLASS = String.raw`(?:2B|2A|2|3CA|3C|3A|3|4A|4|5)`;
 // "B2, D, dan GDL": a comma may be followed by the joining word.
 const JOIN = String.raw`\s*(?:(?:\/|,|&|\+)\s*(?:(?:and|or|atau|dan)\b)?|\band\b|\bor\b|\batau\b|\bdan\b|或)\s*`;
 const LIC_WORD = String.raw`(?:driving\s+|driver(?:'|’)?s?\s+|memandu\s+|vocational\s+)?(?:licen[cs]e?s?|lesen)`;
+const Q_OPT = String.raw`['"‘’“”]?`;
 const MY_LIC_RE = new RegExp(
-  String.raw`(?:\b(?:lesen|licen[cs]e?s?)\s*(?:memandu\s*)?(?:kelas\s*|class\s*)?:?\s*(${MY_CLASS}(?:${JOIN}${MY_CLASS})*)\b)|(?:\b(${MY_CLASS}(?:${JOIN}${MY_CLASS})*)\s*(?:class\s*|kelas\s*)?${LIC_WORD}\b)|(?:\b(?:class|kelas)\s+(${MY_CLASS}(?:${JOIN}${MY_CLASS})*)\b)`,
+  String.raw`(?:\b(?:lesen|licen[cs]e?s?)\s*(?:memandu\s*)?(?:kelas\s*|class\s*)?:?\s*${Q_OPT}(${MY_CLASS}(?:${JOIN}${MY_CLASS})*)${Q_OPT}(?:\b|(?=['"‘’“”.,;\s)])))|(?:\b${Q_OPT}(${MY_CLASS}(?:${JOIN}${MY_CLASS})*)${Q_OPT}\s*(?:class\s*|kelas\s*)?${LIC_WORD}\b)|(?:\b(?:class|kelas)\s+${Q_OPT}(${MY_CLASS}(?:${JOIN}${MY_CLASS})*)${Q_OPT}\b)|(?:\b(?:lesen|licen[cs]e?s?)\b[^.;\n]{0,35}?\(\s*(${MY_CLASS}(?:${JOIN}${MY_CLASS})*)\s*\))|(?:\b(?:kereta|motosikal)\s*\(\s*(${MY_CLASS}(?:${JOIN}${MY_CLASS})*)\s*\))`,
   'gi'
 );
 const SG_LIC_RE = new RegExp(
-  String.raw`\b(?:class|cl\.?|cat(?:egory)?)\s*(${SG_CLASS}(?:${JOIN}(?:class\s*)?${SG_CLASS})*)\b(?=[^.;\n]{0,40}\b(?:licen[cs]e|driv|vocational|vehicle|lorr|truck|van|car|bus|motor)|\s*$|\s*[,.;)])`,
+  String.raw`(?:\b(?:class|cl\.?|cat(?:egory)?)\s*(${SG_CLASS}(?:${JOIN}(?:class\s*)?${SG_CLASS})*)\b(?=[^.;\n]{0,40}\b(?:licen[cs]e|driv|vocational|vehicle|lorr|truck|van|car|bus|motor)|[^.;\n]{0,15}(?:驾照|执照|驾驶)|\s*$|\s*[,.;)）]))|(?:(?:第\s*)?(${SG_CLASS})\s*[类号]\s*(?:驾驶)?执照)`,
   'gi'
 );
 
@@ -195,7 +205,7 @@ export function licenceHits(s: string, cc: string): Array<{ ids: string[]; or: b
   const trySg = cc !== 'MY';
   if (tryMy) {
     for (const m of s.matchAll(MY_LIC_RE)) {
-      const list = m[1] || m[2] || m[3];
+      const list = m[1] || m[2] || m[3] || m[4] || m[5];
       const classes = list.split(new RegExp(JOIN, 'i')).map((x) => x.trim()).filter(Boolean);
       // The classes must be written in capitals ("a d licence" is not licence D).
       if (classes.some((c) => c !== c.toUpperCase())) continue;
@@ -205,9 +215,10 @@ export function licenceHits(s: string, cc: string): Array<{ ids: string[]; or: b
   }
   if (trySg) {
     for (const m of s.matchAll(SG_LIC_RE)) {
-      const classes = m[1].split(new RegExp(JOIN, 'i')).map((x) => x.replace(/class\s*/i, '').trim().toUpperCase()).filter(Boolean);
+      const list = m[1] || m[2];
+      const classes = list.split(new RegExp(JOIN, 'i')).map((x) => x.replace(/class\s*/i, '').trim().toUpperCase()).filter(Boolean);
       const ids = classes.map((c) => `licence:sg-${c.toLowerCase()}`).filter((id) => getConcept(id));
-      if (ids.length) out.push({ ids, or: /\/|\bor\b|或/i.test(m[1]), start: m.index!, end: m.index! + m[0].length });
+      if (ids.length) out.push({ ids, or: /\/|\bor\b|或/i.test(list), start: m.index!, end: m.index! + m[0].length });
     }
   }
   return out;
@@ -406,7 +417,7 @@ const EXAMPLES = /^\s*(?:[\w-]+\s+){0,2}?(?:tools?|software|systems?|platforms?|
  * Lines whose skills are not asked for: physical ability ("Physically fit to handle loading"),
  * interest ("Passionate in wealth management", "berminat di CNC"), and a job-title field ("职位: 木工CAD绘图员").
  */
-const STRIP_BEFORE_EXAMPLES = new Set(['skill:accounting', 'skill:version-control', 'skill:computer-aided-design', 'skill:relational-databases']);
+const STRIP_BEFORE_EXAMPLES = new Set(['skill:accounting', 'tool:accounting-software', 'skill:version-control', 'skill:computer-aided-design', 'skill:relational-databases']);
 
 const PHYSICAL_NOT_SKILL = /\bphysical(?:ly)?\s+(?:fit|able|capable|strong|stamina|ability|demands?|requirements?)\b|\bstamina\b/i;
 const NOT_A_SKILL_ASK = /\bphysical(?:ly)?\s+(?:fit|able|capable|strong|stamina|ability|demands?|requirements?)\b|\bstamina\b|\b(?:passion(?:ate)?|interest(?:ed)?|keen|berminat|minat)\s+(?:in|for|about|on|to|di|dalam)\b|^\s*(?:job title|position|jawatan|职位|岗位)\s*[:：]/i;
@@ -442,7 +453,10 @@ export function softUse(s: string, start: number, end: number): boolean {
 
 /** "Load goods when required", "as needed": a duty's own wording, not an ask of the candidate. */
 const AS_NEEDED = /\b(?:as|when|where|if|whenever)\s+(?:and\s+when\s+)?(?:required|needed|necessary|applicable|requested|instructed|assigned)\b/gi;
-// Company pitch or benefit phrasing ("You'll get hands-on exposure to...", "At Acme, ...").
+/**
+ * A sentence that tells the candidate what they get or who the company is ("You'll get hands-on
+ * exposure to …", "We share a devotion to patient care", "At Kyndryl, …"): no skill in it is asked.
+ */
 const OFFER = /^(?:we\b|our\b|at [A-Z]\w+,|this dedication|join\b|opportunity\b|your journey begins|tools provided|you(?:'|’)?ll (?:get|gain|have|receive|enjoy|join|learn|grow|be part)|you will (?:get|gain|have the|receive|enjoy|join|learn|grow|be part)|if you need|all official)|\b(?:opportunit(?:y|ies) to (?:work|join|gain|learn|grow|lead|develop|build|explore|be|deepen|expand)|this role offers|gain (?:valuable )?exposure|tools provided|rewards? (?:&|and) benefits|while (?:expanding|growing|developing) your|(?:foundation|opportunity|chance|program(?:me)?)\s+to\s+(?:develop|build|learn)\s+(?:[\w-]+\s+){0,2}skills?|(?:our|the) client (?:is|specialises|specializes)|believes? that|is driven by|we are driven by|you have the opportunity|chance to (?:work|learn|gain)|gain (?:exposure|knowledge) (?:to|of))\b|公司业务涵盖|有兴趣学习/i;
 const OFFER_EXEMPT = /\b(?:looking for|seeking (?:a|an|someone|candidates?|individuals?) (?:with|who)|must|required|requirement)\b/i;
 export const isOffer = (s: string) => OFFER.test(s.replace(/^[\s\-–•*]+/, '')) && !OFFER_EXEMPT.test(s);
@@ -479,8 +493,8 @@ const BRACKET_PREF_LEAD = /^\s*(?:preferred|preferable|advantage(?:ous)?|a plus|
 const LIST_GLUE = /^(?:and|or|&|\/|is|are|an|a|will|would|be|considered|as|added|also|very|much|definitely|highly|strongly|the|in|of|related|relevant|fields?|disciplines?|equivalent|any|etc|similar|others?|certifications?|certificates?|qualifications?|knowledge|skills?|tools?|software|systems?|platforms?|frameworks?|dan|atau|adalah|akan|dalam|satu|suatu|such|like|including|e\.?g\.?|i\.?e\.?|etc\.?)$/i;
 
 /** "… is an added advantage.", "… would be advantageous!", "… considered a plus", "… adalah satu kelebihan". */
-const PREF_END = /\b(?:is|are|will be|would be|considered|deemed|adalah|merupakan)?\s*(?:an?\s+|satu\s+)?(?:added\s+|big\s+|strong\s+|definite\s+)?(?:advantage(?:ous|s)?|a plus|plus|preferred|preferable|desirable|beneficial|useful|helpful|highly valued|valued|an asset|kelebihan|diutamakan)\s*[.!]*\s*$|\badvantag\w*…\s*$|(?:者)?优先[。.]?\s*$/i;
-const HARD = /\b(?:must|required|mandatory|minimum|min\.|at least|essential|compulsory|wajib|mesti)\b|必须/i;
+const PREF_END = /\b(?:is|are|will be|would be|considered|deemed|adalah|merupakan)?\s*(?:an?\s+|satu\s+)?(?:added\s+|big\s+|strong\s+|definite\s+)?(?:advantage(?:ous|s)?|a plus|plus|preferred|preferable|desirable|beneficial|useful|helpful|highly valued|valued|an asset|kelebihan|diutamakan)\s*[.!]*\s*$|\badvantag\w*…\s*$|(?:(?:者)?优先|(?:将是|是|为)?(?:巨大|很大)?优势|加分项|(?:者)?为佳)[。.]?\s*$/i;
+const HARD = /\b(?:must|required|mandatory|minimum|min\.?|at least|essential|compulsory|wajib|mesti)\b|必须/i;
 const REQ_EXPLICIT = /\b(?:required|mandatory|essential|compulsory|must|wajib|mesti)\b|必须/i;
 /** The sentence ends in a preference marker that speaks for all of it (not "English, any other language is a plus"). */
 function closesPreferred(s: string): boolean {
@@ -490,6 +504,7 @@ function closesPreferred(s: string): boolean {
   if (HARD.test(before) || /[;；]|\s[-–—]\s/.test(before)) return false;
   if ((before.match(/[(（]/g) || []).length > (before.match(/[)）]/g) || []).length) return false;
   const clause = before.split(/[,，:：]/).pop() || '';
+  if (/，/.test(before) && /^\s*(?:有|具备|熟悉|会|懂)/.test(clause)) return false;
   // "Fluent in English, proficiency of other language(s) will be an advantage" and "spoken English,
   // and written is preferred" put the marker on a clause of its own; "A, B, and shop drawings will be
   // an advantage" is one list (an Oxford comma).
@@ -632,8 +647,8 @@ export function subjectSpans(s: string): Span[] {
 }
 
 /**
- * Names of the companies an ad mentions, as words: "GMP Technologies (S) Pte Ltd" -> GMP,
- * Technologies; "Meridian Capital Partners (MCP) is …" -> MCP; "part of the JPA International" -> JPA.
+ * Names of the companies an ad mentions, as words: "GMP Technologies (S) Pte Ltd" → GMP,
+ * Technologies; "Meridian Capital Partners (MCP) is …" -> MCP; "part of the ABC International" -> ABC.
  */
 const NAME_WORD = String.raw`[A-Z][\w&.'’-]*`;
 const COMPANY_RE = new RegExp(String.raw`((?:${NAME_WORD}\s+){0,3}${NAME_WORD})\s+(?:\((?:S|M|Singapore|Malaysia)\)\s+)?(?:Pte\.?\s*Ltd|Sdn\.?\s*Bhd|Berhad|PLT|LLP|Pte|Ltd|Inc|PAC|Holdings|Technologies|Recruitment|Resources)\b`, 'g');
@@ -662,11 +677,12 @@ const NOT_A_SHIFT = /\b(?:(?:entire|whole|full) (?:work )?shift|(?:end|start|beg
 /** Hours that run past midnight ("7pm - 3am", "10.30pm to 7.30am"). */
 const TIME_RANGE = /(\d{1,2})(?:[.:]\d{2})?\s*(am|pm)\s*(?:-|–|—|to|until|till|hingga|sehingga)\s*(\d{1,2})(?:[.:]\d{2})?\s*(am|pm)/gi;
 function overnight(s: string): Span | null {
+  if (/\b(?:uk|us|est|pst|gmt|bst)\s+hours?\b/i.test(s)) return null;
   for (const m of s.matchAll(TIME_RANGE)) {
     const [h1, a1, h2, a2] = [Number(m[1]) % 12, m[2].toLowerCase(), Number(m[3]) % 12, m[4].toLowerCase()];
     const from = h1 + (a1 === 'pm' ? 12 : 0);
     const to = h2 + (a2 === 'pm' ? 12 : 0);
-    if ((a1 === 'pm' && a2 === 'am' && to < from) || (a2 === 'pm' && to >= 23) || (a1 === 'am' && from < 5 && from !== 0)) return [m.index!, m.index! + m[0].length];
+    if ((a1 === 'pm' && a2 === 'am' && to > 0 && to < from) || (a2 === 'pm' && to >= 23) || (a1 === 'am' && from < 5 && from !== 0)) return [m.index!, m.index! + m[0].length];
   }
   return null;
 }
@@ -676,7 +692,7 @@ const DUTY_COND_ALLOWED = new Set(['condition:night-shift', 'condition:travel', 
 const DAY_OR_NIGHT = /\b(?:day|morning)\s*(?:and\/or|or|\/)\s*night\b|早班\s*(?:或|\/)\s*晚班/i;
 const CHOICE_CUE = /\b(?:permanent|available|choice|option|prefer(?:red)?)\b|早班\s*或\s*晚班/i;
 const NIGHT_WEEKEND_RE = /\bnights?\s+(?:and|&)\s+weekends?\b/i;
-const WEEKEND_NONE_RE = /\b(?:weekends?\s+(?:and|&|\/)\s+public\s+holidays?|nights?\s+(?:and|&)\s+weekends?|work(?:ing)?\s+(?:on\s+|during\s+)?(?:weekends?|public\s+holidays?)|alternate\s+saturdays?)\b|周末|公共假期/i;
+const WEEKEND_NONE_RE = /\b(?:weekends?\s+(?:and|&|\/)\s+public\s+holidays?|nights?\s+(?:and|&)\s+weekends?|work(?:ing)?\s+(?:on\s+|during\s+)?(?:weekends?|public\s+holidays?)|alternate\s+saturdays?|(?:six|6)[\s-]?days?\s*(?:work\s*week|a\s*week|per\s*week)|5\.5[\s-]?days?|alt\s+sat|hujung\s+minggu|cuti\s+(?:umum|am))\b|周末|公共假期|每周六天|五天半|六天制|周六上班/i;
 /** Travel obligation expressions ("travel to client sites", "willing/expected/required to travel"). */
 const TRAVEL_REQ_RE = /\b(?:travel(?:ling|ing)?\s+(?:to|between|across|around|within)\s+(?:[\w'-]+\s+){0,3}(?:sites?|locations?|clinics?|branches?|offices?|stores?|outlets?|homes?|hospitals?|venues?|areas?|regions?|territories?|countries|overseas|clients?|customers?|patients?)|(?:willing|able|expected|required|comfortable|prepared|open|available|need(?:ed)?|occasionally|frequently|regularly)\s+(?:to\s+)?(?:[\w-]+\s+){0,2}travel(?:ling|ing)?|travel(?:ling|ing)?\s+(?:is\s+)?(?:required|needed|expected|necessary|involved|up\s+to\s+\d+%)|(?:domestic|regional|international|overseas|interstate)\s+travel(?:ling|ing)?|globally\s+mobile|go(?:ing)?\s+outstation|outstation\s+(?:work|trips?|dut(?:y|ies)|travel))\b|出差/i;
 const TRAVEL_CONTEXT_BLOCK = /\b(?:before\s+travel|paid\s+travel|claimable)\b/i;
@@ -690,7 +706,7 @@ function liftWeightSpan(s: string): Span | null {
   return heavy ? [m.index, m.index + m[0].length] : null;
 }
 const hasSignificantWeight = (s: string) => liftWeightSpan(s) !== null;
-const STANDING_RE = /\bstand(?:ing)?\b[^.;]{0,35}\bfor\s+(?:an?\s+)?(?:extended|long|prolonged)\s+(?:period|periods|time|hours?)\b|\bprolonged\s+standing\b|\bberdiri\s+lama\b/i;
+const STANDING_RE = /\bstand(?:ing)?\b[^.;]{0,35}\bfor\s+(?:an?\s+)?(?:extended|long|prolonged)\s+(?:period|periods|time|hours?)\b|\bprolonged\s+standing\b|\b(?:boleh\s+bekerja\s+berdiri|berdiri\s+lama)\b|站立工作|长时间站立/i;
 const OUTDOOR_RE = /\b(?:work(?:ing)?\s+outdoors?|outdoor\s+(?:work|environment|weather|settings?|conditions?)|under\s+the\s+sun|kerja\s+luar|(?:based|located)(?:\/located)?\s+(?:at|on)\s+(?:a\s+)?construction\s+sites?|aktiviti\s+jualan\s*\(outdoor\))\b|户外/i;
 const OT_LONG_HOURS_RE = /\b(?:willing|able|commit(?:ted)?|work(?:ing)?)\s+(?:to\s+)?(?:work\s+)?long\s+hours\b/i;
 /** Plain-language asks the alias list cannot hold without stealing words ("搬运重物", "shift allowance"). */
@@ -698,6 +714,8 @@ const EXTRA_COND: Array<[string, RegExp]> = [
   ['condition:heavy-lifting', /搬运重物|搬重物|提重物/],
   ['condition:physically-fit', /良好的体力|体力好|体力佳/],
   ['condition:shift', /\bshift\s+allowance\b|\bday\s*\/\s*night\s+shifts\b/i],
+  ['condition:own-transport', /\b(?:ada|mempunyai|memiliki)\s+kenderaan\s+sendiri\b|自备交通/i],
+  ['condition:overtime', /\bkerja\s+lebih\s+masa\b|加班|配合加班/i],
 ];
 
 const CONTRACT_COORD_RE = /\b((?:draft(?:ing)?|review(?:ing)?|negotiat(?:e|ing))(?:\s*(?:,|&|\band\b|\bor\b|\/)\s*(?:draft(?:ing)?|review(?:ing)?|negotiat(?:e|ing)))+)\s+(?:[\w-]+\s+){0,2}contracts?\b/gi;
@@ -755,8 +773,8 @@ function coordinatedEngineeringHits(s: string, existing: Hit[], taken: Span[]): 
 const EDU_STRONG: Array<[number, RegExp]> = [
   [5, /\bph\.?\s?d\b\.?|\bdoctorate\b|\bdoctoral degree\b|博士/gi],
   [4, /\bmaster(?:'|’)?s\b(?:\s+degree)?|\bmaster(?:\s+degree|\s+of\s+(?:science|arts|engineering|business|technology|computer|information|finance|management|public|laws?|education|data)\b|\s+in\b)|\bmba\b|\bm\.sc\b|\bmsc\b|\bm\.?eng\b|\bpost-?\s?graduate degree\b|\bsarjana(?! muda)\b|硕士|研究生/gi],
-  [3, /\bgraduate diploma\b|\bbachelor(?:'|’)?s?(?:\s+degree)?|\bundergraduate degree\b|\bundergraduate\b(?=\s+(?:or|\/)\s+post-?\s?graduate\s+degree)|\b(?:university|tertiary) (?:degree|graduates?)\b|\buniversity graduate\b|\btertiary (?:education(?!\s+institution)|qualifications?)\b|\bb\.?sc\b|\bb\.?eng\b|\bijazah(?: sarjana muda)?\b|\bsarjana muda\b|本科|学士|\bdegree\b/gi],
-  [2, /\b(?:advanced\s+|higher\s+)?diploma\b|\bassociate(?:'|’)?s? degree\b|\bassociate\b(?=\s+or\s+bachelor)|\bassociate\b(?=\s+or\s+bachelor)|\b(?:2|two)[\s-]year degree\b|\bpolytechnic\b|\bdip\b\.?|\bDKM\b|\bDVM\b|\bDLKM\b|大专|专科/gi],
+  [3, /\bgraduate diploma\b|\bbachelor(?:'|’)?s?(?:\s+degree)?|\bundergraduate degree\b|\bundergraduate\b(?=\s+(?:or|\/)\s+post-?\s?graduate\s+degree)|\b(?:university|tertiary) (?:degree|graduates?)\b|\buniversity graduate\b|\btertiary (?:education(?!\s+institution)|qualifications?)\b|\bb\.?sc\b|\bb\.?eng\b|\bijazah(?: sarjana muda)?\b|\bsarjana muda\b|本科|学士|\bdegree\b|大学学位|本科学位|学位/gi],
+  [2, /\b(?:advanced\s+|higher\s+)?diploma\b|\bdi\s*ploma\b|\bassociate(?:'|’)?s? degree\b|\bassociate\b(?=\s+or\s+bachelor)|\b(?:2|two)[\s-]year degree\b|\bpolytechnic\b|\bdip\b\.?|\bDKM\b|\bDVM\b|\bDLKM\b|大专|专科|大专文凭|专科文凭|(?:相关(?:科系|专业)|专业|科系)文凭|理工学院/gi],
   [1, /\b(?:spmv?|stpm|pt3|pmr|upsr|skm)\b|\b(?:higher\s+)?nitec\b|\bhigh school\b(?:\s+(?:diploma|graduate|certificate))?|\bsecondary\s*(?:school|education|level|4|5|or higher|and above)\b|\bmatriculation\b|\bfoundation (?:studies|programme|program|course|year)\b|\bprofessional certificate\b|高中|中学(?!习)|中专|初中/gi],
   // Capitals only: "A Level" is a qualification, "a level of" is not. Quoted forms: “O” Level, "O" Levels.
   [1, /\b(?:GCE|G\.C\.E)\b\.?(?:\s*['‘’"“”]?[OAN](?:\s*\/\s*[OAN])?['‘’"“”]?\s*[-\s]?[Ll]evels?)?|(?:^|(?<![A-Za-z0-9]))['‘’"“”]?[OAN](?:\s*\/\s*[OAN])?['‘’"“”]?\s*[-\s]?[Ll]evels?\b(?!\s+of\b)|\bITE\b|\bNTC\b/g],
@@ -791,12 +809,13 @@ function educationHits(s: string): EduHit[] {
   return hits.sort((a, b) => a.start - b.start);
 }
 
-const WORD_NUM: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20, satu: 1, dua: 2, tiga: 3, empat: 4, lima: 5, enam: 6, tujuh: 7, lapan: 8, sembilan: 9, sepuluh: 10 };
-const NUM = String.raw`(\d{1,2}(?:\.\d)?|${Object.keys(WORD_NUM).join('|')})`;
+const WORD_NUM: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20, satu: 1, dua: 2, tiga: 3, empat: 4, lima: 5, enam: 6, tujuh: 7, lapan: 8, sembilan: 9, sepuluh: 10, 一: 1, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+const NUM = String.raw`(\d{1,2}(?:\.\d)?|${Object.keys(WORD_NUM).filter((k) => /^[a-z]+$/.test(k)).join('|')})`;
 const NUM2 = NUM.replace('(', '(?:');
+const ZH_NUM = '[一两二三四五六七八九十]';
 const YEARS_RE = new RegExp(
-  // "Minimum2 years", "six (6) years", "5 or more years", "between 1 and 5 years", "5-10年以上" (→ 5).
-  String.raw`(?:\b|(?<=[a-z]))${NUM}\s*\)?\s*\+?\s*(?:(?:-|–|—|to|~|hingga|sehingga|and)\s*${NUM2}\s*\+?\s*)?-?\s*(?:or\s+more\s+)?(?:(?:years?|yrs?|yoe|tahun)\b|year\(s\))['’]?(?:\s+(?:or\s+(?:more|above)|and\s+above|ke atas))?|(\d{1,2})(?:\s*(?:-|–|~|至|到)\s*\d{1,2})?\s*年`,
+  // "Minimum2 years", "six (6) years", "5 or more years", "between 1 and 5 years", "5-10年以上" (→ 5), "1 @ 2 tahun", "至少一年以上".
+  String.raw`(?:\b|(?<=[a-z]))${NUM}\s*\)?\s*\+?\s*(?:(?:-|–|—|to|~|@|hingga|sehingga|and)\s*${NUM2}\s*\+?\s*)?-?\s*(?:or\s+more\s+)?(?:(?:years?|yrs?|yoe|tahun)\b|year\(s\))['’]?(?:\s+(?:or\s+(?:more|above)|and\s+above|ke atas))?|(\d{1,2}|${ZH_NUM})(?:\s*(?:-|–|~|至|到)\s*(?:\d{1,2}|${ZH_NUM}))?\s*年`,
   'gi'
 );
 const NOT_EXPERIENCE = /^\s*['’]?\s*(?:old|of age|ago|contract|bond|warranty|course|programme|program|degree|diploma|nitec|apprenticeship|lease|guarantee|tenure|commitment|period|duration|validity|stay|service|notice|internship|of (?:reputation|history|heritage|excellence|legacy|presence))\b/i;
@@ -883,6 +902,7 @@ export function extractRequirements(input: ExtractInput): JobReqs {
       // A duty that mentions overtime ("Monitor staff schedules, overtime") is not a condition of the job.
       if (h.t === 'condition' && sen.kind === 'duty' && !CONDITION_CUE.test(s) && !DUTY_COND_ALLOWED.has(h.id)) continue;
       if (h.id === 'condition:shift' && (NOT_A_SHIFT.test(s) || ((sen.kind === 'duty' || sen.kind === 'none') && !SHIFT_PATTERN.test(s)))) continue;
+      if (h.id === 'condition:night-shift' && /\b(?:join(?:ing)?|sign[- ]on|retention)\s+bonus\b/i.test(s)) continue;
       if (h.id === 'condition:night-shift' && DAY_OR_NIGHT.test(s) && CHOICE_CUE.test(s)) {
         kept.push({ ...h, id: 'condition:shift' });
         continue;
@@ -987,7 +1007,7 @@ export function extractRequirements(input: ExtractInput): JobReqs {
       }
     }
 
-    if (eduHits.length) {
+    if (eduHits.length && !(/\bpolytechnic\s+graduates?\b[^.;]{0,30}\bwelcome\b/i.test(s) && !/\b(?:required|must|minimum)\b/i.test(s))) {
       const low = eduHits.reduce((a, b) => (b.tier < a.tier ? b : a));
       const want = strengthAt(sen, low.start, low.end, spans);
       // A list of levels ("Diploma or Degree", "Minimum Nitec / Diploma", "Bachelor's or Master's")
@@ -1002,7 +1022,8 @@ export function extractRequirements(input: ExtractInput): JobReqs {
       // ("6–7 years of advertising or media sales experience, including a minimum of 2 years …").
       const alternatives = yearHits.slice(1).some((h, k) => /\b(?:or|OR)\b[^.;,]{0,25}$/.test(s.slice(yearHits[k].end, h.start)));
       const pick = yearHits.reduce((a, b) => ((alternatives ? b.n < a.n : b.n > a.n) ? b : a));
-      yrs.push({ n: pick.n, q: s, s: strengthAt(sen, pick.start, pick.end, spans) });
+      const freshAlt = /\b(?:or\s+(?:open\s+to\s+)?fresh\s+grad(?:uate)?s?|fresh\s+grad(?:uate)?s?\s+(?:are\s+)?(?:welcome|encouraged|considered))\b/i.test(s);
+      yrs.push({ n: pick.n, q: s, s: freshAlt ? 'p' : strengthAt(sen, pick.start, pick.end, spans) });
     }
   }
 
