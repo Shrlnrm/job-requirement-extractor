@@ -55,6 +55,8 @@ function grounded(id: string, quote: string): boolean {
   return q.includes(c.label.toLowerCase()) || words(c.label).some((w) => q.includes(w));
 }
 
+const SOFT_UNLINKED = /^(?:detail-oriented|confident|highly-self-motivated|results-driven|self-motivated|diploma|keupayaan|hardworking|punctual|teamwork|communication|interpersonal|adaptability|initiative|integrity)$/;
+
 export function mergeModelItems(base: JobReqs, ad: string, items: ModelItem[], verify?: VerifyResult | null): JobReqs {
   const hasVerify = Boolean(verify?.actions?.length || verify?.add?.length);
   if (!items.length && !hasVerify) return base;
@@ -120,6 +122,8 @@ export function mergeModelItems(base: JobReqs, ad: string, items: ModelItem[], v
     if (!concept && RULES_ONLY.has(it.t as ReqType)) continue;
     const id = concept ? concept.id : `x:${it.label.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')}`;
     if (have.has(id) || dropped.has(id) || id === 'x:') continue;
+    if (!concept && it.src === 'span') continue;
+    if (!concept && SOFT_UNLINKED.test(id.slice(2))) continue;
     if (!concept) {
       // "Class 4 license", "SAP system", "MS Office application": the ad already has it.
       const named = dictionaryHits(it.label, true);

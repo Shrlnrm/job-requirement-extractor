@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { extractRequirements } from '../src/extract.js';
 import { mergeModelItems } from '../src/merge.js';
 
-const AD = 'About us\nWe offer free Docker training.\nRequirements\n- Experience with Navisworks and MS Office\n- Must have GDL licence\n' + 'x '.repeat(120);
+const AD = 'About us\nWe offer free Docker training.\nRequirements\n- Experience with ZetaFlow Studio and MS Office\n- Must have GDL licence\n' + 'x '.repeat(120);
 const base = () => extractRequirements({ description: AD, cc: 'MY' });
 
 test('rules win: a model item for a concept the rules already read is not added twice', () => {
@@ -22,13 +22,15 @@ test('the hard rule: a quote not in the ad is dropped; so is one from About us',
 
 test('unlinked items are kept with a label; a label that names a concept is linked only when the quote names it', () => {
   const out = mergeModelItems(base(), AD, [
-    { quote: 'Experience with Navisworks and MS Office', id: null, label: 'Navisworks', src: 'span' },
-    { quote: 'Experience with Navisworks and MS Office', id: null, label: 'Revit', src: 'span' },
+    { quote: 'Experience with ZetaFlow Studio and MS Office', id: null, label: 'ZetaFlow Studio', src: 'llm' },
+    { quote: 'Experience with ZetaFlow Studio and MS Office', id: null, label: 'Revit', src: 'llm' },
+    { quote: 'Experience with ZetaFlow Studio and MS Office', id: null, label: 'SpanJunk', src: 'span' },
   ]);
-  const nav = out.r.find((r) => r.id === 'x:navisworks');
-  assert.equal(nav?.x, 'Navisworks');
-  assert.equal(nav?.src, 'span');
+  const zetaflow = out.r.find((r) => r.id === 'x:zetaflow-studio');
+  assert.equal(zetaflow?.x, 'ZetaFlow Studio');
+  assert.equal(zetaflow?.src, 'llm');
   assert.ok(!out.r.some((r) => r.id === 'skill:revit'));
+  assert.ok(!out.r.some((r) => r.id === 'x:spanjunk'));
 });
 
 // Guard against hallucinated model items whose concept is absent from the quote.
@@ -118,4 +120,22 @@ test('verifier actions (drop, demote_p, promote_r), additions, RULES_ONLY guard,
   });
   assert.equal(mergedCond.r.find((r) => r.id === 'condition:heavy-lifting')?.s, 'r');
   assert.ok(!mergedCond.r.some((r) => r.id === 'skill:python'));
+
+  // Soft/degree unlinked x:* items from LLM are stripped
+  const adSoft = 'Requirements:\n- Must be detail-oriented, confident, and hold a diploma.\n' + 'x '.repeat(120);
+  const bSoft = extractRequirements({ description: adSoft, cc: 'SG' });
+  const mergedSoft = mergeModelItems(bSoft, adSoft, [
+    { quote: 'Must be detail-oriented, confident, and hold a diploma.', id: null, label: 'detail-oriented', src: 'llm' },
+    { quote: 'Must be detail-oriented, confident, and hold a diploma.', id: null, label: 'confident', src: 'llm' },
+    { quote: 'Must be detail-oriented, confident, and hold a diploma.', id: null, label: 'diploma', src: 'llm' },
+  ]);
+  assert.ok(!mergedSoft.r.some((r) => r.id.startsWith('x:')));
+
+  // Verifier drop action removes noisy rule:p items
+  const adPref = 'Requirements:\n- Customer service attitude (preferred)\n' + 'x '.repeat(120);
+  const bPref = extractRequirements({ description: adPref, cc: 'SG' });
+  const mergedDropP = mergeModelItems(bPref, adPref, [], {
+    actions: [{ id: 'skill:customer-service', action: 'drop' }],
+  });
+  assert.ok(!mergedDropP.r.some((r) => r.id === 'skill:customer-service'));
 });

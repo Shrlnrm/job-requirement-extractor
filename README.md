@@ -76,7 +76,7 @@ Each item in `match.items` is marked `held`, `missing`, `possible` (candidate on
 
 ### 3. Use your own skills list
 
-This repo includes a 230-item starter list (`src/starter-taxonomy.json`) covering Malaysia/Singapore licences, common permits, languages, working conditions, and basic skills. You can swap in your own list at startup:
+This repo includes a 254-item starter list (`src/starter-taxonomy.json`) covering Malaysia/Singapore licences, common permits, languages, working conditions, and basic skills. You can swap in your own list at startup:
 
 ```ts
 import { configureConcepts, extractRequirements, resetConcepts } from 'job-requirement-extractor';
@@ -103,8 +103,8 @@ If you use it, pass its output into `mergeModelItems(base, ad, [], verifyResult)
 ## Folder layout
 
 ```text
-src/            TypeScript extractor, segmenter, matcher, and 230-item starter list
-test/           Unit tests (50 tests)
+src/            TypeScript extractor, segmenter, matcher, and 254-item starter list
+test/           Unit tests (51 tests)
 examples/       Small runnable script (examples/basic.mjs)
 verifier/       Optional local Python verifier + 12 fake sample ads
 ```
