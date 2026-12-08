@@ -552,6 +552,10 @@ test('v9 rules: MS/ZH families, glued headings, licences, languages, years, educ
   assert.equal(familyOf('仓库管理员'), 'forklift / warehouse');
   assert.equal(familyOf('会计师'), 'finance / accounting');
   assert.equal(familyOf('护士'), 'healthcare');
+  assert.equal(familyOf('Store Executive'), 'forklift / warehouse');
+  assert.equal(familyOf('M&E QA/QC Engineer'), 'construction / trades');
+  assert.equal(familyOf('QA Engineer'), 'engineering (non-software)');
+  assert.equal(familyOf('Software QA Engineer'), 'tech / software / data');
 
   const glued = segment('JOBREQUIREMENTS\n- Must have Class 3 licence\nGET TO KNOW US\n- We are a leading firm');
   assert.ok(glued.some((s) => s.kind === 'req' && s.text.includes('Class 3')));
