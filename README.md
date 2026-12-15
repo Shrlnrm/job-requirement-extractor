@@ -1,5 +1,14 @@
 # job-requirement-extractor
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-green)](./LICENSE)
+[![CI](https://github.com/Shrlnrm/job-requirement-extractor/actions/workflows/ci.yml/badge.svg)](https://github.com/Shrlnrm/job-requirement-extractor/actions/workflows/ci.yml)
+[![TypeScript 5](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Node >=20](https://img.shields.io/badge/Node-%E2%89%A520-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+![Zero Runtime Dependencies](https://img.shields.io/badge/Runtime_Dependencies-Zero-brightgreen)
+[![Python >=3.11](https://img.shields.io/badge/Python-%E2%89%A53.11-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![PyTorch 2.4+](https://img.shields.io/badge/PyTorch-2.4%2B-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![Hugging Face mDeBERTa-v3](https://img.shields.io/badge/Hugging_Face-mDeBERTa--v3-FFD21E?logo=huggingface&logoColor=black)](https://huggingface.co/MoritzLaurer/mDeBERTa-v3-base-mnli-xnli)
+
 A TypeScript library that reads raw job descriptions (in English, Malay, or Chinese) and pulls out the actual requirements: driving licences, permits, languages, education level, years of experience, skills, and working conditions (like shifts or travel). It can also compare those requirements against a candidate's profile.
 
 It runs with plain rules and a keyword list (no LLM or paid API needed). There is also an optional Python folder (`verifier/`) if you want to run a small local model offline to double-check skills and catch extra working conditions.
