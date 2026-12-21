@@ -50,7 +50,7 @@ const TIER_LABELS: Record<number, string> = {
 const DOCTORATE_RE = /\b(ph\.?d|doctorate|doctoral|d\.?phil|ed\.?d|md\b|m\.?d\.)\b/i;
 const MASTER_RE = /\b(master'?s?|m\.?sc|m\.?eng|m\.?a\.?\b|mba|m\.?phil|postgraduate|post-grad|sarjana(?!\s+muda))\b/i;
 const MASTER_FALSE_POSITIVE = /\b(scrum\s+master|master\s+data|master\s+of\s+ceremon|webmaster|postmaster|master\s+plan|mastery|mastering|mastered|master\s+class|masterclass|master\s+schedule|master\s+list)\b/i;
-const BACHELOR_RE = /\b(bachelor'?s?|b\.?sc|b\.?eng|b\.?a\.?\b|b\.?tech|b\.?comp|b\.?biz|b\.?bus|b\.?comm|b\.?acc|b\.?it|llb|honours|honors|undergraduate|ijazah|sarjana\s+muda|degree)\b/i;
+const BACHELOR_RE = /\b(bachelor'?s?|b\.?sc|b\.?eng|b\.?a\.?\b|b\.?tech|b\.?comp|b\.?biz|b\.?bus|b\.?comm|b\.?acc|b\.?it|llb|b\.?pharm|mbbs|bds|doctor\s+of\s+(?:veterinary|medicine|dental)|honours|honors|undergraduate|ijazah|sarjana\s+muda|degree)\b/i;
 const DIPLOMA_RE = /\b(diploma|associate'?s?\s+degree|hnd|advanced\s+diploma|polytechnic|dkm|dlkm|dvm)\b/i;
 const HIGH_SCHOOL_RE = /\b(spm|stpm|o[\s-]?level|a[\s-]?level|n[\s-]?level|igcse|gcse|uec|high\s+school|secondary\s+school|skm|nitec|wsq|sijil|matriculation|foundation|vocational)\b/i;
 

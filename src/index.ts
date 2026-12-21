@@ -41,5 +41,5 @@ export {
   type TaxonomyBundle,
 } from './concepts.js';
 export { EDUCATION_LEVEL_OPTIONS, educationLevelTier, getCandidateEducationTier, type EducationEntry, type EducationLevelOption } from './education.js';
-export { CATCH_ALL, FAMILIES, OTHER_FAMILY, familiesOf, familyOf, type Family } from './families.js';
+export { CATCH_ALL, FAMILIES, OTHER_FAMILY, familiesOf, familyOf, headNounFamily, type Family } from './families.js';
 export { FACTUAL_TYPES, REQ_TYPE_LABELS, type JobReqs, type Req, type ReqSource, type ReqType, type Strength } from './types.js';

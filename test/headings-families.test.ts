@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractRequirements } from '../src/extract.js';
 import { segment } from '../src/segment.js';
-import { familyOf } from '../src/families.js';
+import { familyOf, headNounFamily } from '../src/families.js';
 
 test('heading variants after ABOUT US and multi-industry job families', () => {
   const segs = segment(
@@ -31,4 +31,23 @@ test('heading variants after ABOUT US and multi-industry job families', () => {
   assert.equal(familyOf('Workshop Service Coordinator'), 'production / factory');
   assert.equal(familyOf('Praktikal Teknologi Penyejukan dan Penyaman Udara'), 'construction / trades');
   assert.equal(familyOf('Consultant I, Sys Support'), 'tech / software / data');
+});
+
+test('headNounFamily and tightened toxic regexes stop modifier collisions', () => {
+  assert.equal(headNounFamily('Preschool Cleaner'), 'hospitality / cleaning / security');
+  assert.equal(headNounFamily('Clinic Admin Assistant'), 'HR / admin');
+  assert.equal(headNounFamily('Medical Sales Representative'), 'sales / marketing');
+  assert.equal(headNounFamily('CNC Machine Operator (Medical)'), 'production / factory');
+  assert.equal(headNounFamily('Safety and Health Officer'), 'construction / trades');
+  assert.equal(headNounFamily('Aircraft Maintenance Engineer'), 'engineering (non-software)');
+  assert.equal(headNounFamily('Marine Superintendent'), 'engineering (non-software)');
+  assert.equal(headNounFamily('Pekerja Restoran'), 'F&B / kitchen');
+  assert.equal(headNounFamily('Pekerja Ladang'), 'agriculture');
+  assert.equal(headNounFamily('Data Entry Clerk'), 'HR / admin');
+  assert.equal(familyOf('CNC Programmer'), 'production / factory');
+  assert.equal(familyOf('Data Entry Assistant'), 'HR / admin');
+  assert.equal(familyOf('Safety & Health Officer'), 'construction / trades');
+  assert.equal(familyOf('Marine Superintendent'), 'engineering (non-software)');
+  assert.equal(familyOf('Aircraft Maintenance Engineer'), 'engineering (non-software)');
+  assert.equal(familyOf('Waste Collection Driver'), 'driver / delivery');
 });
