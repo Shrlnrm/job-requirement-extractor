@@ -612,3 +612,27 @@ test('v9 rules: MS/ZH families, glued headings, licences, languages, years, educ
   has(physMs2, 'r:condition:own-transport');
   has(physMs2, 'r:condition:overtime');
 });
+
+test('short degree acronyms (BS/MS/BA/B.S./M.S.) extract cleanly and mask study subjects without MS/BE false positives', () => {
+  const sample = extractRequirements({
+    description: 'Minimum Qualifications:\n• BS or MS in Computer Science or a related degree\n• 1+ years of software development proficiency in Go or Python',
+    cc: 'MY',
+  });
+  const eduItems = sample.r.filter((r) => r.t === 'education');
+  assert.ok(eduItems.some((r) => r.id === 'education:bachelor' && r.n === 3), JSON.stringify(eduItems));
+  assert.ok(eduItems.some((r) => r.id === 'education:master' && r.n === 4), JSON.stringify(eduItems));
+  assert.ok(eduItems.every((r) => r.g && r.g === eduItems[0].g));
+  assert.ok(!sample.r.some((r) => r.id === 'skill:computer-science'));
+  assert.equal(sample.r.find((r) => r.t === 'experience')?.n, 1);
+
+  assert.equal(edu('BA/BS degree or equivalent practical experience')?.n, 3);
+  assert.equal(edu('BS/MS Degree Electronics, Electrical Engineering')?.n, 3);
+  assert.equal(edu('M.S. in Computer Science')?.n, 4);
+  assert.equal(edu('B.S in Information Systems')?.n, 3);
+  assert.equal(edu('MS Excel and Word proficiency'), undefined);
+  assert.equal(edu('MS SQL Server administration'), undefined);
+  assert.equal(edu('BE A GREAT FIT IF YOU HAVE'), undefined);
+  assert.equal(edu('Test BE and MOBILE components'), undefined);
+  const msExcel = extractRequirements({ description: 'Requirements:\n- Proficient in MS Excel in Accounting' });
+  assert.ok(msExcel.r.some((r) => r.id === 'skill:accounting'), JSON.stringify(msExcel.r));
+});

@@ -5,7 +5,7 @@ import type { JobReqs, Req, ReqType, Strength } from './types.js';
 
 // Deterministic rules + taxonomy requirement extractor (EN, MS, ZH).
 // Every emitted requirement includes a verbatim substring quote from the job ad.
-export const RULES_VERSION = 9;
+export const RULES_VERSION = 10;
 
 export interface ExtractInput {
   title?: string;
@@ -627,7 +627,8 @@ export function negatedAt(s: string, start: number): boolean {
  * related" names fields of study, not skills the candidate must have (labelling rule).
  */
 // Also an industry list ("Experience across industries, such as retail, logistics and telecommunications").
-const SUBJECT_OPEN = /\b(?:degree|diploma|bachelor(?:'|’)?s?|master(?:'|’)?s?|ph\.?d|doctorate|nitec|graduate|major(?:ing)?|qualifications?|ijazah|sijil|certificate)\b[^.;:]{0,50}?\b(?:in|of|dalam)\b|\b(?:students?|undergraduates?|graduates?)\s+(?:pursuing|studying|majoring in|in|of|from)\b|\bcurrently (?:pursuing|studying)\b|\b(?:industries|sectors)\b[\s,]{0,3}(?:such as|including|like|e\.g\.)/gi;
+const SUBJECT_OPEN = /\b(?:degree|diploma|bachelor(?:'|’)?s?|master(?:'|’)?s?|ph\.?d|doctorate|nitec|graduate|major(?:ing)?|qualifications?|ijazah|sijil|certificate|b\.?sc|m\.?sc|b\.?eng|m\.?eng|b\.?tech|m\.?tech|b\.?comp|m\.?comp|b\.?com|bba)\b[^.;:]{0,50}?\b(?:in|of|dalam)\b|\b(?:students?|undergraduates?|graduates?)\s+(?:pursuing|studying|majoring in|in|of|from)\b|\bcurrently (?:pursuing|studying)\b|\b(?:industries|sectors)\b[\s,]{0,3}(?:such as|including|like|e\.g\.)/gi;
+const SUBJECT_OPEN_CS = /(?<![A-Za-z])(?:B\.?S\.?|M\.?S\.?|B\.?A\.?|M\.?A\.?|B\.?E\.?)(?![A-Za-z])(?!\s+(?:Excel|Word|Office|SQL|Project|Access|Teams|Dynamics|PowerPoint|Visio|SharePoint|Azure|Windows|365|Exchange|Server|Outlook|OneNote|Power\s*BI|Fabric|Intune|Defender|Sentinel|Copilot|DOS)\b)[^.;:]{0,35}?\b(?:in|of)\b/g;
 const SUBJECT_CLOSE = /[.;:]|\b(?:with|having|who|plus|and (?:at least|minimum|min\.?|\d)|experience|knowledge|years?)\b/i;
 /** "Accounting or Business Administration qualifications", "Accounting diploma or degree": the subject comes first. */
 const SUBJECT_BEFORE = /^[\s\-–•*]*((?:[A-Z][\w&]*(?:\s+(?:or|and|&|\/)\s+|\s+|\s*\/\s*)){1,5})(?:[Dd]iploma|[Dd]egree|[Bb]achelor(?:'|’)?s?|[Mm]aster(?:'|’)?s?|[Qq]ualifications?|[Gg]raduates?)\b/;
@@ -641,12 +642,18 @@ export function subjectSpans(s: string): Span[] {
     const c = SUBJECT_CLOSE.exec(rest);
     out.push([a, a + (c ? c.index : rest.length)]);
   }
+  for (const m of t.matchAll(SUBJECT_OPEN_CS)) {
+    const a = m.index! + m[0].length;
+    const rest = t.slice(a);
+    const c = SUBJECT_CLOSE.exec(rest);
+    out.push([a, a + (c ? c.index : rest.length)]);
+  }
   const b = SUBJECT_BEFORE.exec(s);
   if (b) out.push([b.index, b.index + b[0].length]);
   return out;
 }
 
-/**
+/*
  * Names of the companies an ad mentions, as words: "GMP Technologies (S) Pte Ltd" → GMP,
  * Technologies; "Meridian Capital Partners (MCP) is …" -> MCP; "part of the ABC International" -> ABC.
  */
@@ -776,6 +783,9 @@ const EDU_STRONG: Array<[number, RegExp]> = [
   [3, /\bgraduate diploma\b|\bbachelor(?:'|’)?s?(?:\s+degree)?|\bundergraduate degree\b|\bundergraduate\b(?=\s+(?:or|\/)\s+post-?\s?graduate\s+degree)|\b(?:university|tertiary) (?:degree|graduates?)\b|\buniversity graduate\b|\btertiary (?:education(?!\s+institution)|qualifications?)\b|\bb\.?sc\b|\bb\.?eng\b|\bijazah(?: sarjana muda)?\b|\bsarjana muda\b|本科|学士|\bdegree\b|大学学位|本科学位|学位/gi],
   [2, /\b(?:advanced\s+|higher\s+)?diploma\b|\bdi\s*ploma\b|\bassociate(?:'|’)?s? degree\b|\bassociate\b(?=\s+or\s+bachelor)|\b(?:2|two)[\s-]year degree\b|\bpolytechnic\b|\bdip\b\.?|\bDKM\b|\bDVM\b|\bDLKM\b|大专|专科|大专文凭|专科文凭|(?:相关(?:科系|专业)|专业|科系)文凭|理工学院/gi],
   [1, /\b(?:spmv?|stpm|pt3|pmr|upsr|skm)\b|\b(?:higher\s+)?nitec\b|\bhigh school\b(?:\s+(?:diploma|graduate|certificate))?|\bsecondary\s*(?:school|education|level|4|5|or higher|and above)\b|\bmatriculation\b|\bfoundation (?:studies|programme|program|course|year)\b|\bprofessional certificate\b|高中|中学(?!习)|中专|初中/gi],
+  // Capitals only: short degree acronyms (avoid MS Excel/Word/SQL, BE A GREAT FIT, BE and MOBILE).
+  [4, /(?<![A-Za-z])(?:M\.S\.(?=\s|[,;/)]|$)|M\.S(?=\s*[,;/):]|\s+(?:in|of|or|degree)\b|$)|MS(?=\s*(?:\/|,?\s*\bor\b)\s*(?:Ph\.?D|BS|B\.S\.?|BA|B\.A\.?|MBA)\b|\s+(?:in|of)\s+(?!Excel\b|Word\b|Office\b|SQL\b|Project\b|Access\b|Teams\b|Dynamics\b|PowerPoint\b|Visio\b|SharePoint\b|Azure\b|Windows\b|365\b|Exchange\b|Server\b|Outlook\b|OneNote\b|Power\s*BI\b|Fabric\b|Intune\b|Defender\b|Sentinel\b|Copilot\b|DOS\b|Apps?\b|List\b)[A-Z]|\s+[Dd]egree\b)|M\.A\.(?=\s|[,;/)]|$)|M\.?Tech\.?(?![A-Za-z])|M\.?Comp\.?(?![A-Za-z])|M\.?Phil\.?(?![A-Za-z]))/g],
+  [3, /(?<![A-Za-z])(?:B\.S\.(?=\s|[,;/)]|$)|B\.S(?=\s*[,;/):]|\s+(?:in|of|or|and|degree|holder|from)\b|$)|BS(?=\s*(?:\/|,?\s*\bor\b)\s*(?:MS|M\.S\.?|BA|B\.A\.?|M\.?Sc|B\.?Sc|equivalent)\b|\s+(?:in|of)\s+[A-Z]|\s+[Dd]egree\b|\s+holder\b|\s*,\s*or\s+MS\b)|BA\s*\/\s*BS(?![A-Za-z])|BS\s*\/\s*BA(?![A-Za-z])|B\.A\.(?=\s|[,;/)]|$)|B\.E\.(?=\s|[,;/)]|$)|BE(?=\s*(?:\/|\bor\b)\s*(?:ME|M\.E\.?|M\.?Eng\.?|M\.?Tech)\b)|B\.?Tech\.?(?![A-Za-z])|B\.?Comp\.?(?![A-Za-z])|B\.?CS(?![A-Za-z])|B\.?IT(?=\s+(?:in|of|degree|holder|from)\b|\s*\/)|BBA(?![A-Za-z])|B\.?Com\.?(?![A-Za-z]))/g],
   // Capitals only: "A Level" is a qualification, "a level of" is not. Quoted forms: “O” Level, "O" Levels.
   [1, /\b(?:GCE|G\.C\.E)\b\.?(?:\s*['‘’"“”]?[OAN](?:\s*\/\s*[OAN])?['‘’"“”]?\s*[-\s]?[Ll]evels?)?|(?:^|(?<![A-Za-z0-9]))['‘’"“”]?[OAN](?:\s*\/\s*[OAN])?['‘’"“”]?\s*[-\s]?[Ll]evels?\b(?!\s+of\b)|\bITE\b|\bNTC\b/g],
 ];

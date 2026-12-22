@@ -29,6 +29,7 @@ export interface ReqProfile {
   /** Profile skills that name no concept. Kept and shown, not scored. */
   free: string[];
   eduTier: number;
+  eduStudying?: number;
   years: number;
   /** Answered working conditions (condition id → can do it). Missing = not answered. */
   conditions: Map<string, boolean>;
@@ -36,6 +37,114 @@ export interface ReqProfile {
 
 const asList = (v: unknown): string[] =>
   (Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : []).map((x) => String(typeof x === 'object' && x ? (x as { name?: string }).name ?? '' : x).trim()).filter(Boolean);
+
+const IN_PROGRESS_EDU_RE =
+  /\b(?:expected|anticipated|est\.?|estimated|ongoing|current(?:ly)?|present|in[\s-]?progress|pursuing|candidate|final[\s-]?year|upcoming|starting|commencing|intake|enrolled|studying|undergraduate|student|to\s+be\s+conferred|sekarang|kini|sedang|dalam\s+pengajian|jangkaan)\b|在读|预计|至今|在學|預計/i;
+const EDU_MONTHS: Record<string, number> = {
+  jan: 1, feb: 2, mar: 3, mac: 3, apr: 4, may: 5, mei: 5, jun: 6, jul: 7, aug: 8, ogo: 8, sep: 9, sept: 9, oct: 10, okt: 10, nov: 11, dec: 12, dis: 12,
+};
+const EDU_MONTH_WORDS = '(?:jan(?:uary|uari)?|feb(?:ruary|ruari)?|mar(?:ch)?|mac|apr(?:il)?|may|mei|jun(?:e)?|jul(?:y|ai)?|aug(?:ust)?|ogos?|sep(?:t(?:ember)?)?|oct(?:ober)?|okt(?:ober)?|nov(?:ember)?|dec(?:ember)?|dis(?:ember)?)';
+const EDU_TOKEN_RE = new RegExp(
+  `\\b(present|current|now|ongoing|till\\s+date|to\\s+date|sekarang|kini|hingga\\s+kini|semasa)\\b|(至今|现在)|\\b(${EDU_MONTH_WORDS})\\.?\\,?\\s+'?((?:19|20)\\d\\d)\\b|((?:19|20)\\d\\d)\\s*年\\s*(\\d{1,2})\\s*月?|\\b((?:19|20)\\d\\d)\\s*[-/.]\\s*(\\d{1,2})\\b|\\b(\\d{1,2})\\s*[-/.]\\s*((?:19|20)\\d\\d)\\b|\\b((?:19|20)\\d\\d)\\b`,
+  'gi'
+);
+const EDU_SECTION_HEAD_RE = /^(education|academic(background|qualifications?|s)?|qualifications?|pendidikan|latarbelakangpendidikan|kelayakanakademik|教育背景|学历|教育经历)$/i;
+const NON_EDU_SECTION_HEAD_RE = /^(work|professional|relevant|employment|career)?(experience|history|employment)$|^(workhistory|internships?|pengalamankerja|pengalamanbekerja|sejarahpekerjaan|latihanindustri|工作经验|工作经历|职业经历|实习经历)$|^(key|personal|academic|selected|side)?projects?$|^(projek|项目经历|项目经验)$|^(technical|core|key|hard|soft)?(skills?|competenc(y|ies)|expertise)(andtools|summary)?$|^(toolsandtechnologies|kemahiran|kemahiranteknikal|kebolehan|专业技能|技能|个人技能|技术栈)$|^(languages?(spoken)?|bahasa|penguasaanbahasa|语言|语言能力)$|^(certifications?|certificates?|licen[cs]es?(andcertifications)?|certificationsandlicen[cs]es|awardsandcertifications|sijil|lesen|sijildanlesen|kelayakanprofesional|证书|资格证书|执照|专业资格)$|^(summary|profile|about(me)?|objective|careerobjective|professionalsummary|ringkasan|profil|objektifkerjaya|tentangsaya|个人简介|自我评价|职业目标)$|^(references?|hobbies|interests|awards?|activities|achievements|extracurricular(activities)?|volunteering|rujukan|hobi)$/i;
+const EDU_TIER_LINE_RES: ReadonlyArray<readonly [number, RegExp]> = [
+  [5, /\b(?:ph\.?\s?d|doctorate|doctoral|d\.?phil)\b|博士/i],
+  [4, /\b(?:master(?:'|’)?s?|m\.?sc|m\.?eng|m\.?tech|m\.?comp|m\.?phil|mba|ijazah\s+sarjana(?!\s+muda))\b|硕士|研究生/i],
+  [3, /\b(?:bachelor(?:'|’)?s?|b\.?sc|b\.?eng|b\.?tech|b\.?comp|b\.?com|b\.?s\.?|b\.?a\.?|bba|ijazah\s+sarjana\s+muda|undergraduate\s+degree|honours?|hons)\b|\bdegree\b|本科|学士/i],
+  [2, /\b(?:diploma|polytechnic|politeknik|dkm|dlkm|dvm|associate(?:'|’)?s?\s+degree)\b|大专|专科/i],
+  [1, /\b(?:spm|stpm|uec|igcse|o[\s-]?levels?|a[\s-]?levels?|n[\s-]?levels?|high\s+school|secondary|foundation|matriculation|matrikulasi|asasi|nitec|skm|sijil)\b|高中|中学/i],
+];
+
+function isFutureEduText(raw: string, now: Date): boolean {
+  const tokens: Array<{ year: number | null; month: number | null; present: boolean }> = [];
+  for (const m of raw.matchAll(EDU_TOKEN_RE)) {
+    const okY = (y: number) => y >= 1950 && y <= now.getFullYear() + 10;
+    if (m[1] || m[2]) tokens.push({ year: null, month: null, present: true });
+    else if (m[3] && m[4]) {
+      const y = Number(m[4]);
+      const key = m[3].toLowerCase().slice(0, m[3].toLowerCase().startsWith('sept') ? 4 : 3);
+      const mo = EDU_MONTHS[key];
+      if (okY(y) && mo >= 1 && mo <= 12) tokens.push({ year: y, month: mo, present: false });
+    } else if (m[5] && m[6]) {
+      const y = Number(m[5]);
+      const mo = Number(m[6]);
+      if (okY(y) && mo >= 1 && mo <= 12) tokens.push({ year: y, month: mo, present: false });
+    } else if (m[7] && m[8]) {
+      const y = Number(m[7]);
+      const mo = Number(m[8]);
+      if (okY(y) && mo >= 1 && mo <= 12) tokens.push({ year: y, month: mo, present: false });
+    } else if (m[9] && m[10]) {
+      const mo = Number(m[9]);
+      const y = Number(m[10]);
+      if (okY(y) && mo >= 1 && mo <= 12) tokens.push({ year: y, month: mo, present: false });
+    } else if (m[11]) {
+      const y = Number(m[11]);
+      if (okY(y)) tokens.push({ year: y, month: null, present: false });
+    }
+  }
+  if (!tokens.length) return false;
+  const last = tokens[tokens.length - 1];
+  if (last.present) return true;
+  if (last.year === null) return false;
+  if (last.month !== null) return last.year * 12 + last.month > now.getFullYear() * 12 + (now.getMonth() + 1);
+  return last.year > now.getFullYear();
+}
+
+function tierOfEduLine(line: string): number {
+  for (const [tier, re] of EDU_TIER_LINE_RES) if (re.test(line)) return tier;
+  return 0;
+}
+
+function isEducationInProgress(entry: Record<string, unknown>, now: Date, sourceText: string): boolean {
+  const status = String(entry.status ?? '').trim().toLowerCase();
+  if (/^(in[_ -]?progress|ongoing|pursuing|planned|upcoming|expected|current)$/.test(status)) return true;
+  const meta = [entry.year, entry.level, entry.field, entry.grade].filter((v) => typeof v === 'string' && v).join(' ');
+  if (IN_PROGRESS_EDU_RE.test(meta)) return true;
+  if (entry.year !== undefined && entry.year !== null && String(entry.year).trim() !== '' && isFutureEduText(String(entry.year), now)) return true;
+  if (status === 'completed' || !sourceText.trim()) return false;
+  const lines = sourceText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return false;
+  let scope = lines;
+  const headingIdx = lines.findIndex((l) => l.length <= 40 && EDU_SECTION_HEAD_RE.test(l.replace(/:$/, '').toLowerCase().replace(/[^a-z\u4e00-\u9fff]/g, '')));
+  if (headingIdx >= 0) {
+    let endIdx = lines.length;
+    for (let i = headingIdx + 1; i < lines.length; i++) {
+      if (lines[i].length <= 40 && NON_EDU_SECTION_HEAD_RE.test(lines[i].replace(/:$/, '').toLowerCase().replace(/[^a-z\u4e00-\u9fff]/g, ''))) {
+        endIdx = i;
+        break;
+      }
+    }
+    if (endIdx > headingIdx + 1) scope = lines.slice(headingIdx + 1, endIdx);
+  }
+  const entryTier = tierOfEduLine(`${String(entry.level || '')} ${String(entry.field || '')}`);
+  const fieldNorm = String(entry.field || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ').trim();
+  const fieldWords = fieldNorm.split(' ').filter((w) => w.length >= 4 && !/^(with|from|and|the|honours?|hons|science|studies|general|management)$/.test(w));
+  const instNorm = String(entry.institution || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ').trim();
+  const instWords = instNorm.split(' ').filter((w) => w.length >= 4 && !/^(universiti|university|college|kolej|school|institut|institute|polytechnic|politeknik|academy|malaysia|singapore|sdn|bhd|pte|ltd)$/.test(w));
+  let bestIdx = -1;
+  let bestScore = 0;
+  for (let i = 0; i < scope.length; i++) {
+    const line = scope[i];
+    const lineLower = line.toLowerCase();
+    const lineTier = tierOfEduLine(line);
+    if (entryTier > 0 && lineTier > 0 && lineTier !== entryTier) continue;
+    let sc = entryTier > 0 && lineTier === entryTier ? 4 : 0;
+    if (fieldNorm.length >= 4 && lineLower.includes(fieldNorm)) sc += 5;
+    else sc += Math.min(4, fieldWords.filter((w) => lineLower.includes(w)).length * 2);
+    if (instNorm.length >= 4 && lineLower.includes(instNorm)) sc += 2;
+    else if (instWords.some((w) => lineLower.includes(w))) sc += 1;
+    if (entryTier > 0 && lineTier !== entryTier && sc < 4) continue;
+    if (sc > bestScore) { bestScore = sc; bestIdx = i; }
+  }
+  if (bestIdx < 0 || bestScore < 4) return false;
+  let snippet = scope[bestIdx];
+  const next = scope[bestIdx + 1];
+  if (next && (tierOfEduLine(next) === 0 || tierOfEduLine(next) === entryTier)) snippet += ` ${next}`;
+  return IN_PROGRESS_EDU_RE.test(snippet) || isFutureEduText(snippet, now);
+}
 
 export function buildReqProfile(p: RawProfile, cc = ''): ReqProfile {
   const ids = new Set<string>();
@@ -80,9 +189,24 @@ export function buildReqProfile(p: RawProfile, cc = ''): ReqProfile {
   set('condition:shift', p.shiftOk);
   set('condition:night-shift', p.nightShiftOk);
   set('condition:weekend', p.weekendOk);
-  const [eduTier] = getCandidateEducationTier(typeof p.education === 'string' ? p.education : '', Array.isArray(p.educationList) ? p.educationList : []);
+  const now = new Date();
+  const sourceText = typeof p.source?.text === 'string' ? p.source.text : '';
+  const eduEntries = Array.isArray(p.educationList) ? p.educationList.filter((e): e is Record<string, unknown> => Boolean(e && typeof e === 'object')) : [];
+  let eduTier = 0;
+  let eduStudying = 0;
+  for (const e of eduEntries) {
+    const [tier] = getCandidateEducationTier('', [e]);
+    if (!tier) continue;
+    if (isEducationInProgress(e, now, sourceText)) eduStudying = Math.max(eduStudying, tier);
+    else eduTier = Math.max(eduTier, tier);
+  }
+  if (!eduEntries.length && typeof p.education === 'string' && p.education.trim()) {
+    const [tier] = getCandidateEducationTier(p.education, []);
+    if (isEducationInProgress({ level: p.education }, now, sourceText)) eduStudying = tier;
+    else eduTier = tier;
+  }
   const years = typeof p.yearsOfExperience === 'number' && p.yearsOfExperience >= 0 ? p.yearsOfExperience : 0;
-  return { ids, free, eduTier, years, conditions };
+  return { ids, free, eduTier, eduStudying, years, conditions };
 }
 
 export type ItemState = 'held' | 'missing' | 'possible' | 'check' | 'unlinked' | 'dismissed';

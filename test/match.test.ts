@@ -129,3 +129,31 @@ test('configureConcepts swaps the active taxonomy and invalidates the extractor 
     resetConcepts();
   }
 });
+
+test('in-progress and future-dated education never satisfies a required degree', () => {
+  const student = buildReqProfile({
+    skills: ['Python'],
+    educationList: [
+      { level: 'Diploma', field: 'Computer Science', year: '2027-02' },
+      { level: "Bachelor's Degree", field: 'Software Engineering', year: 'In Progress' },
+    ],
+  });
+  assert.equal(student.eduTier, 0);
+  assert.equal(student.eduStudying, 3);
+  const m = matchRequirements(student, job([
+    { id: 'skill:python', t: 'skill' },
+    { id: 'education:bachelor', t: 'education', n: 3 },
+  ]));
+  assert.equal(states(m)['education:bachelor'], 'missing');
+
+  const legacy = buildReqProfile({
+    skills: ['Python'],
+    educationList: [
+      { level: 'Diploma', field: 'Computer Science', year: '2024' },
+      { level: "Bachelor's Degree", field: 'Software Engineering', year: '' },
+    ],
+    source: { text: 'Education\nDiploma in Computer Science (2024 - Feb 2027)\nBachelor of Software Engineering (In Progress)' },
+  });
+  assert.equal(legacy.eduTier, 0);
+  assert.equal(legacy.eduStudying, 3);
+});

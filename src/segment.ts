@@ -78,7 +78,7 @@ const INLINE_HEADING = /^\s*(?:[*_#]+\s*)?([^:：\n]{2,50}?)\s*(?:[*_]+\s*)?[:�
 // Not after "e.g." / "i.e." / "etc." / "approx.": the list goes on.
 /** "… are required.Good command of …": a sentence glued to the next one (case-sensitive, so "Pte.Ltd" stays). */
 const GLUED_END = /(?<=[a-z]{3}[.!?])(?=[A-Z][a-z])/;
-const SENTENCE_END = /(?<=[.!?;。；！？])(?<!\b(?:e\.g|i\.e|eg|ie|etc|approx|vs|no|incl)\.)\s+(?=\S)|\s+(?=•\s)/gi;
+const SENTENCE_END = /(?<=[.!?;。；！？])(?<!\b(?:e\.g|i\.e|eg|ie|etc|approx|vs|no|incl|B\.S|M\.S|B\.A|M\.A|B\.E|M\.E|B\.Sc|M\.Sc|B\.Eng|M\.Eng|B\.Tech|M\.Tech|B\.Comp|M\.Comp|M\.Phil|B\.Com|LL\.B|Ph\.D)\.)\s+(?=\S)|\s+(?=•\s)/gi;
 
 /**
  * Splits `text` (an ad's description) into tagged sentences. Lines before the first heading
