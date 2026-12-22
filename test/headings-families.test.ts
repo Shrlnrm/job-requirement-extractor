@@ -50,4 +50,13 @@ test('headNounFamily and tightened toxic regexes stop modifier collisions', () =
   assert.equal(familyOf('Marine Superintendent'), 'engineering (non-software)');
   assert.equal(familyOf('Aircraft Maintenance Engineer'), 'engineering (non-software)');
   assert.equal(familyOf('Waste Collection Driver'), 'driver / delivery');
+  assert.notEqual(familyOf('Freshwater Fish Hatchery & Nurse'), 'healthcare');
+  assert.notEqual(familyOf('Fish Nursery Worker'), 'healthcare');
+  assert.equal(familyOf('Registered Nurse'), 'healthcare');
+  assert.equal(familyOf('Channel Manager (SMB)'), 'sales / marketing');
+  assert.equal(familyOf('Sales Coordinator'), 'sales / marketing');
+  assert.equal(familyOf('Ads Assessor'), 'sales / marketing');
+  assert.equal(familyOf('日本語カスタマーサポート'), 'customer service');
+  assert.equal(familyOf('営業担当'), 'sales / marketing');
+  assert.equal(familyOf('ソフトウェアエンジニア'), 'tech / software / data');
 });
