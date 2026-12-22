@@ -28,14 +28,21 @@ const DEFAULT_CONCEPTS: Concept[] = (starterData as TaxonomyBundle).concepts;
 
 let concepts: Concept[] = DEFAULT_CONCEPTS;
 let conceptsVersion: number = (starterData as TaxonomyBundle).v ?? 1;
+const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+
 let byId = new Map<string, Concept>();
 let byAlias = new Map<string, string>();
+let byLabel = new Map<string, string>();
 const listeners = new Set<() => void>();
 
 function rebuildIndexes(): void {
   byId = new Map(concepts.map((c) => [c.id, c]));
   byAlias = new Map<string, string>();
-  for (const c of concepts) for (const a of c.aliases || []) byAlias.set(a, c.id);
+  byLabel = new Map<string, string>();
+  for (const c of concepts) {
+    byLabel.set(norm(c.label), c.id);
+    for (const a of c.aliases || []) byAlias.set(a, c.id);
+  }
   for (const fn of listeners) fn();
 }
 
@@ -96,12 +103,10 @@ export function allConcepts(): readonly Concept[] {
   return concepts;
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
-
 /** Exact label, alias, or id lookup (case-insensitive). Returns null for unmapped free text. */
 export function resolveConcept(text: string, types?: ReadonlySet<ReqType>): string | null {
   const key = norm(text);
-  const id = byAlias.get(key) ?? concepts.find((c) => norm(c.label) === key)?.id ?? (byId.has(text) ? text : null);
+  const id = byAlias.get(key) ?? byLabel.get(key) ?? (byId.has(text) ? text : null);
   if (!id) return null;
   return !types || types.has(byId.get(id)!.t) ? id : null;
 }
