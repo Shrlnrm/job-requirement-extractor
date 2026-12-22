@@ -131,6 +131,8 @@ export function dictionaryHits(s: string, shouting = false, names?: Set<string>)
       if (e.toks.some((_, j) => j > 0 && toks[i + j].start - toks[i + j - 1].end > 3)) continue;
       if (e.cs && !e.cs.includes(toks[i].raw) && !(shouting && toks[i].raw === toks[i].raw.toUpperCase()) && !(officeCtx && OFFICE_IDS.has(e.id) && !(e.id === 'skill:microsoft-excel' && /^\s+(?:in|at)\b/i.test(s.slice(toks[i].end, toks[i].end + 10))))) continue;
       if (e.block?.some((b) => lower.includes(b))) continue;
+      // Bare "MCP" means Model Context Protocol only in AI/LLM/agent contexts, not electrical/machinery certs.
+      if (e.id === 'skill:model-context-protocol' && e.toks.length === 1 && !/\b(llm|ai|agent\w*|anthropic|claude|openai|cursor|prompt|tool[- ]?call|rag|vector|embedding|langchain|copilot|model context)\b/i.test(s)) continue;
       // A one-letter name glued to another word or following a level/grade word ("Level B or C") is not a language/skill.
       if (e.toks.length === 1 && toks[i].raw.length === 1 && /^[A-Za-z]$/.test(toks[i].raw) && (/[&/°\d-]/.test(s[toks[i].start - 1] || '') || /[&/-]/.test(s[toks[i].end] || '') || LEVEL_LETTER_BEFORE.test(s.slice(Math.max(0, toks[i].start - 35), toks[i].start)))) continue;
       // A company's own name ("Acme Express Pte Ltd", "GMP Technologies") is not a skill.
