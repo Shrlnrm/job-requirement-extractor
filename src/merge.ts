@@ -1,4 +1,4 @@
-import { getConcept, resolveConcept } from './concepts.js';
+import { getConcept, resolveAsk } from './concepts.js';
 import { collapse, dictionaryHits, isDutyOnly, isOffer, notAnAsk, quoteInAd, requirementSentences, softUse, strengthAt, subjectSpans } from './extract.js';
 import type { JobReqs, Req, ReqType, Strength } from './types.js';
 
@@ -117,7 +117,7 @@ export function mergeModelItems(base: JobReqs, ad: string, items: ModelItem[], v
     const sen = sentences.find((s) => s.key.includes(q) || q.includes(s.key));
     if (!sen) continue;
     // A model that could not link "MS Office" still named a concept exactly: use it.
-    const concept = it.id ? getConcept(it.id) : resolveConcept(it.label) ? getConcept(resolveConcept(it.label)!) : undefined;
+    const concept = it.id ? getConcept(it.id) : getConcept(resolveAsk(it.label) ?? '');
     if (concept && (RULES_ONLY.has(concept.t) || concept.soft || !grounded(concept.id, q))) continue;
     if (!concept && RULES_ONLY.has(it.t as ReqType)) continue;
     const id = concept ? concept.id : `x:${it.label.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')}`;

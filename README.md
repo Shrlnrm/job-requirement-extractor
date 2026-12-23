@@ -65,6 +65,8 @@ const reqs = extractRequirements({
 - `g`: optional group number when items are alternatives ("B2 or D licence")
 - `n`: minimum years (for `experience`) or tier 1 to 5 (for `education`)
 
+`reqs.w` holds skills the ad only describes, such as words that show what the work is but are not asked for. Read it with `workIds(reqs.w)`. Use it as a sign that a job fits, never as something the person is missing.
+
 ### 2. Match a candidate profile against a job
 
 ```ts
@@ -85,7 +87,7 @@ Each item in `match.items` is marked `held`, `missing`, `possible` (candidate on
 
 ### 3. Use your own skills list
 
-This repo includes a 261-item starter list (`src/starter-taxonomy.json`) covering Malaysia/Singapore licences, common permits, languages, working conditions, and basic skills. You can swap in your own list at startup:
+This repo includes a 264-item starter list (`src/starter-taxonomy.json`) covering Malaysia/Singapore licences, common permits, languages, working conditions, and basic skills. You can swap in your own list at startup:
 
 ```ts
 import { configureConcepts, extractRequirements, resetConcepts } from 'job-requirement-extractor';
@@ -103,6 +105,12 @@ const reqs = extractRequirements({ description: 'Requirements:\n- Experience wit
 resetConcepts();
 ```
 
+A concept can also have:
+- `proof`: names that only show what the work is. They go to `reqs.w`, never to the list of asks.
+- `short`: short terms such as `RA`, read only beside a `need` word and never beside a `not` word. If the ad spells the term out itself ("Scanning Electron Microscope (SEM)"), the ad's own meaning wins.
+
+Pass `{ concepts, links }` instead of a plain list to say which skills are close to each other, for example `links: [[70, 'skill:mysql', 'skill:postgresql']]`. `skillCover(heldClosure(ids))` then tells you how far a person's skills cover others: 1 for the same or a wider skill, less for a close one.
+
 ## Optional offline verifier (`verifier/`)
 
 Plain rules work well for licences, education, languages, and years, but they miss working conditions written in unusual phrasing. The `verifier/` folder has Python scripts to train and run a small local `mDeBERTa-v3` model offline (in my own tests on 400 ads, it raised working-condition recall from 63% to 85% while keeping precision at 90%).
@@ -112,8 +120,8 @@ If you use it, pass its output into `mergeModelItems(base, ad, [], verifyResult)
 ## Folder layout
 
 ```text
-src/            TypeScript extractor, segmenter, matcher, and 261-item starter list
-test/           Unit tests (53 tests)
+src/            TypeScript extractor, segmenter, matcher, and 264-item starter list
+test/           Unit tests
 examples/       Small runnable script (examples/basic.mjs)
 verifier/       Optional local Python verifier + 12 fake sample ads
 ```
