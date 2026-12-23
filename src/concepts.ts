@@ -10,29 +10,39 @@ export interface Concept {
   broader?: string[];
   // Holding this concept implies holding the listed concepts (for example MY licence D implies DA).
   implies?: string[];
+  // Names that only show what the work is ("PTW" for safety work). Read into `JobReqs.w`, never as an ask.
+  proof?: string[];
   // Exact-case forms an alias must appear in ("Excel", "POS").
   cs?: string[];
   // Phrases that suppress a match in the same sentence ("data cleaning").
   block?: string[];
+  // Short terms: `f` in capitals as written, only beside a `need` word and never beside a `not` word; `p` = proof only.
+  short?: Array<{ f: string; p?: 1; need?: string[]; not?: string[] }>;
   cc?: 'MY' | 'SG';
   // Soft skill or catch-all label excluded from extraction.
   soft?: boolean;
 }
 
+/** Skills that vouch for each other: how far in percent, then their ids. */
+export type SkillLink = [percent: number, ...ids: string[]];
+
 export interface TaxonomyBundle {
   v?: number;
   concepts: Concept[];
+  links?: SkillLink[];
 }
 
 const DEFAULT_CONCEPTS: Concept[] = (starterData as TaxonomyBundle).concepts;
 
 let concepts: Concept[] = DEFAULT_CONCEPTS;
 let conceptsVersion: number = (starterData as TaxonomyBundle).v ?? 1;
+let links: SkillLink[] = (starterData as TaxonomyBundle).links ?? [];
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
 let byId = new Map<string, Concept>();
 let byAlias = new Map<string, string>();
 let byLabel = new Map<string, string>();
+let linksOf = new Map<string, SkillLink[]>();
 const listeners = new Set<() => void>();
 
 function rebuildIndexes(): void {
@@ -43,6 +53,12 @@ function rebuildIndexes(): void {
     byLabel.set(norm(c.label), c.id);
     for (const a of c.aliases || []) byAlias.set(a, c.id);
   }
+  for (const c of concepts) {
+    for (const a of c.proof || []) if (!byAlias.has(a)) byAlias.set(a, c.id);
+    for (const s of c.short || []) if (!s.need && !byAlias.has(norm(s.f))) byAlias.set(norm(s.f), c.id);
+  }
+  linksOf = new Map();
+  for (const link of links) for (const id of link.slice(1) as string[]) linksOf.set(id, [...(linksOf.get(id) || []), link]);
   for (const fn of listeners) fn();
 }
 
@@ -58,9 +74,11 @@ export function configureConcepts(input: Concept[] | TaxonomyBundle): void {
   if (Array.isArray(input)) {
     concepts = input;
     conceptsVersion = 1;
+    links = [];
   } else {
     concepts = input.concepts;
     conceptsVersion = input.v ?? 1;
+    links = input.links ?? [];
   }
   rebuildIndexes();
 }
@@ -69,6 +87,7 @@ export function configureConcepts(input: Concept[] | TaxonomyBundle): void {
 export function resetConcepts(): void {
   concepts = DEFAULT_CONCEPTS;
   conceptsVersion = (starterData as TaxonomyBundle).v ?? 1;
+  links = (starterData as TaxonomyBundle).links ?? [];
   rebuildIndexes();
 }
 
@@ -111,6 +130,15 @@ export function resolveConcept(text: string, types?: ReadonlySet<ReqType>): stri
   return !types || types.has(byId.get(id)!.t) ? id : null;
 }
 
+/** Like `resolveConcept`, but not through a name that is only proof of the work: such a name is not an ask. */
+export function resolveAsk(name: string): string | null {
+  const id = resolveConcept(name);
+  const c = id ? getConcept(id) : undefined;
+  if (!c) return null;
+  const key = norm(name);
+  return c.proof?.includes(key) || c.short?.some((s) => s.p && norm(s.f) === key) ? null : id;
+}
+
 /** Transitive closure of concepts satisfied by holding `ids` via `broader` and `implies`. */
 export function heldClosure(ids: Iterable<string>): Set<string> {
   const out = new Set<string>();
@@ -129,6 +157,26 @@ export function isBroaderThan(broad: string, narrow: string): boolean {
   return broad !== narrow && heldClosure([narrow]).has(broad);
 }
 
+/** Knowing only the wide skill ("welding") is half of a narrow one ("TIG welding"). */
+const FROM_WIDER = 0.5;
+
+/**
+ * How far a set of held skills covers other skills: 1 for held, implied and wider ones, part credit for close
+ * ones (`TaxonomyBundle.links`). One step only, so a chain of neighbours never adds up to a claim.
+ */
+export function skillCover(held: ReadonlySet<string>): Map<string, number> {
+  const out = new Map<string, number>();
+  const put = (id: string, v: number) => {
+    if (v > (out.get(id) ?? 0)) out.set(id, v);
+  };
+  for (const id of held) {
+    put(id, 1);
+    for (const [percent, ...ids] of linksOf.get(id) || []) for (const other of ids) put(other, percent / 100);
+  }
+  for (const c of concepts) if (c.broader?.some((b) => held.has(b))) put(c.id, FROM_WIDER);
+  return out;
+}
+
 export function searchConcepts(q: string, opts: { types?: ReadonlySet<ReqType>; cc?: 'MY' | 'SG'; limit?: number } = {}): Concept[] {
   const key = norm(q);
   const limit = opts.limit ?? 12;
@@ -140,7 +188,7 @@ export function searchConcepts(q: string, opts: { types?: ReadonlySet<ReqType>; 
     const label = norm(c.label);
     let score = label === key ? 0 : label.startsWith(key) ? 1 : -1;
     if (score < 0) {
-      const aliasHit = (c.aliases || []).find((a) => a === key || a.startsWith(key));
+      const aliasHit = [...(c.aliases || []), ...(c.proof || [])].find((a) => a === key || a.startsWith(key));
       score = aliasHit === key ? 1 : aliasHit ? 2 : label.includes(key) ? 3 : (c.aliases || []).some((a) => a.includes(key)) ? 4 : -1;
     }
     if (score >= 0) scored.push([score * 1000 + label.length, c]);

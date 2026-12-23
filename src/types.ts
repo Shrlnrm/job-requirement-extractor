@@ -24,11 +24,15 @@ export interface Req {
 export interface JobReqs {
   v: number;
   r: Req[];
+  // Work the ad only describes: concept ids joined by commas, "skill:" left out (`workIds`). Proof that a job fits, never an ask.
+  w?: string;
   l: 'en' | 'ms' | 'zh' | 'mixed';
   // Confidence in [0, 1] based on detected headings and text length.
   c: number;
-  o?: string;
 }
+
+/** Concept ids in `JobReqs.w`. */
+export const workIds = (w: string | undefined): string[] => (w ? w.split(',').map((x) => (x.includes(':') ? x : `skill:${x}`)) : []);
 
 export const REQ_TYPE_LABELS: Record<ReqType, string> = {
   skill: 'Skills',
