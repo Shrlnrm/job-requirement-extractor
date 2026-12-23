@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { allConcepts, getConcept, onConceptsChange } from './concepts.js';
+import { explainedShorts, settleShort } from './short-terms.js';
 import { segment, hasHeadings, type Sentence } from './segment.js';
 import type { JobReqs, Req, ReqType, Strength } from './types.js';
 
 // Deterministic rules + taxonomy requirement extractor (EN, MS, ZH).
 // Every emitted requirement includes a verbatim substring quote from the job ad.
-export const RULES_VERSION = 10;
+export const RULES_VERSION = 14;
 
 export interface ExtractInput {
   title?: string;
@@ -64,7 +65,13 @@ interface Entry {
   /** Exact forms when the alias is case-sensitive ("Excel", "POS"). */
   cs?: string[];
   block?: string[];
+  proof?: true;
+  /** A short term: the words that must, and must not, share its line. */
+  short?: { need?: RegExp; not?: RegExp };
 }
+
+const anyWord = (words?: string[]) =>
+  words?.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`, 'iu') : undefined;
 
 let INDEX: Map<string, Entry[]> | null = null;
 onConceptsChange(() => {
@@ -84,19 +91,27 @@ function index(): Map<string, Entry[]> {
     INDEX!.set(e.toks[0], list);
   };
   for (const c of allConcepts()) {
-    for (const alias of c.aliases || []) {
+    const all: Array<[string, boolean]> = [...(c.aliases || []).map((a): [string, boolean] => [a, false]), ...(c.proof || []).map((a): [string, boolean] => [a, true])];
+    for (const [alias, proof] of all) {
       const toks = tokenize(alias).map((t) => t.k);
       if (!toks.length) continue;
       const cs = toks.length === 1 ? (c.cs || []).filter((f) => f.toLowerCase() === toks[0]) : [];
-      const base: Entry = { id: c.id, t: c.t, toks, ...(cs.length ? { cs } : {}), ...(c.block?.length ? { block: c.block } : {}) };
+      const base: Entry = { id: c.id, t: c.t, toks, ...(cs.length ? { cs } : {}), ...(c.block?.length ? { block: c.block } : {}), ...(proof ? { proof } : {}) };
       pushEntry(base);
       if (toks.length >= 2) {
         const last = toks[toks.length - 1];
         if (/^[a-z]{4,}$/.test(last) && !/(?:s|ing|ed|er|framework)$/.test(last)) {
           const plural = last.endsWith('y') && !/[aeiou]y$/.test(last) ? `${last.slice(0, -1)}ies` : `${last}s`;
-          pushEntry({ id: c.id, t: c.t, toks: [...toks.slice(0, -1), plural], ...(c.block?.length ? { block: c.block } : {}) });
+          pushEntry({ id: c.id, t: c.t, toks: [...toks.slice(0, -1), plural], ...(c.block?.length ? { block: c.block } : {}), ...(proof ? { proof } : {}) });
         }
       }
+    }
+  }
+  for (const c of allConcepts()) {
+    for (const s of c.short || []) {
+      const toks = tokenize(s.f);
+      const [need, not] = [anyWord(s.need), anyWord(s.not)];
+      pushEntry({ id: c.id, t: c.t, toks: toks.map((t) => t.k), cs: [s.f], ...(s.p ? { proof: true as const } : {}), short: { ...(need ? { need } : {}), ...(not ? { not } : {}) } });
     }
   }
   for (const list of INDEX.values()) list.sort((a, b) => b.toks.length - a.toks.length);
@@ -113,10 +128,13 @@ export interface Hit {
 const OFFICE_CTX = /\b(?:ms\s+office|microsoft\s+office|office\s+suite|microsoft\s+365|office\s*365|power\s?point|ms\s+excel|ms\s+word|word\s*,\s*excel|excel\s*,\s*word|access\s*,\s*word|word\s*,\s*excel\s*,\s*outlook)\b/i;
 const OFFICE_IDS = new Set(['skill:microsoft-excel', 'skill:microsoft-word', 'skill:microsoft-powerpoint']);
 const DB_CTX = /\b(?:sql|database|databases|rdbms|dbms|postgresql|postgres|mysql|mssql|sql\s+server|mongodb|mariadb|pl\/sql|nosql)\b/i;
-const LEVEL_LETTER_BEFORE = /\b(?:level|class|grade|tier|cat(?:egory)?|part|section|group|team|crew|zone|bay|line|block|dock|aisle|rack|unit|gate|hall|building|wing|plant|site|lot|store|warehouse|depot|option|type|module|stage|phase|shift)\s+(?:[A-Z]\s*(?:,|or|and|\/)\s*)*$/i;
+const LEVEL_LETTER_BEFORE = /\b(?:level|class|kelas|grade|gred|vitamin|hepatitis|tier|cat(?:egory)?|part|section|group|team|crew|zone|bay|line|block|dock|aisle|rack|unit|gate|hall|building|wing|plant|site|lot|store|warehouse|depot|option|type|module|stage|phase|shift)\s+(?:[A-Z]\s*(?:,|or|and|\/)\s*)*$/i;
 
-/** Longest alias match at each position; matches never overlap. */
-export function dictionaryHits(s: string, shouting = false, names?: Set<string>): Hit[] {
+/**
+ * Longest alias match at each position; matches never overlap. `proof` reads the names that only show what
+ * the work is instead (`Concept.proof`), so they can never take a word away from an ask.
+ */
+export function dictionaryHits(s: string, shouting = false, names?: Set<string>, proof = false, shorts?: ReadonlyMap<string, string>): Hit[] {
   const toks = tokenize(s);
   const idx = index();
   const lower = s.toLowerCase();
@@ -125,16 +143,27 @@ export function dictionaryHits(s: string, shouting = false, names?: Set<string>)
   for (let i = 0; i < toks.length; ) {
     let best: Entry | null = null;
     for (const e of idx.get(toks[i].k) || []) {
-      if (i + e.toks.length > toks.length) continue;
+      if (Boolean(e.proof) !== proof || i + e.toks.length > toks.length) continue;
       if (!e.toks.every((t, j) => toks[i + j].k === t)) continue;
       // Adjacent tokens only: "pick & pack" yes, "pick ... pack" no (CJK has no spaces).
       if (e.toks.some((_, j) => j > 0 && toks[i + j].start - toks[i + j - 1].end > 3)) continue;
-      if (e.cs && !e.cs.includes(toks[i].raw) && !(shouting && toks[i].raw === toks[i].raw.toUpperCase()) && !(officeCtx && OFFICE_IDS.has(e.id) && !(e.id === 'skill:microsoft-excel' && /^\s+(?:in|at)\b/i.test(s.slice(toks[i].end, toks[i].end + 10))))) continue;
+      if (!e.short && e.cs && !e.cs.includes(toks[i].raw) && !(shouting && toks[i].raw === toks[i].raw.toUpperCase()) && !(officeCtx && OFFICE_IDS.has(e.id) && !(e.id === 'skill:microsoft-excel' && /^\s+(?:in|at)\b/i.test(s.slice(toks[i].end, toks[i].end + 10))))) continue;
+      if (e.short) {
+        const end = toks[i + e.toks.length - 1].end;
+        const written = s.slice(toks[i].start, end);
+        if (written !== e.cs![0] && written !== `${e.cs![0]}s`) continue;
+        const rest = `${s.slice(0, toks[i].start)} ${s.slice(end)}`;
+        if ((e.short.need && !e.short.need.test(rest)) || e.short.not?.test(rest)) continue;
+        const settled = shorts?.size ? settleShort(e.id, shorts.get(e.cs![0])) : e.id;
+        if (!settled) continue;
+        best = settled === e.id ? e : { ...e, id: settled, t: getConcept(settled)!.t };
+        break;
+      }
       if (e.block?.some((b) => lower.includes(b))) continue;
       // Bare "MCP" means Model Context Protocol only in AI/LLM/agent contexts, not electrical/machinery certs.
       if (e.id === 'skill:model-context-protocol' && e.toks.length === 1 && !/\b(llm|ai|agent\w*|anthropic|claude|openai|cursor|prompt|tool[- ]?call|rag|vector|embedding|langchain|copilot|model context)\b/i.test(s)) continue;
       // A one-letter name glued to another word or following a level/grade word ("Level B or C") is not a language/skill.
-      if (e.toks.length === 1 && toks[i].raw.length === 1 && /^[A-Za-z]$/.test(toks[i].raw) && (/[&/°\d-]/.test(s[toks[i].start - 1] || '') || /[&/-]/.test(s[toks[i].end] || '') || LEVEL_LETTER_BEFORE.test(s.slice(Math.max(0, toks[i].start - 35), toks[i].start)))) continue;
+      if (e.toks.length === 1 && toks[i].raw.length === 1 && /^[A-Za-z]$/.test(toks[i].raw) && (/[&/°\d-]/.test(s[toks[i].start - 1] || '') || /[&/-]/.test(s[toks[i].end] || '') || LEVEL_LETTER_BEFORE.test(s.slice(Math.max(0, toks[i].start - 35), toks[i].start)) || /^\s+(?:class|grade|level|grey)\b/i.test(s.slice(toks[i].end, toks[i].end + 8)))) continue;
       // A company's own name ("Acme Express Pte Ltd", "GMP Technologies") is not a skill.
       if (names?.size && toks.slice(i, i + e.toks.length).every((t) => names.has(t.raw))) continue;
       best = e;
@@ -145,6 +174,7 @@ export function dictionaryHits(s: string, shouting = false, names?: Set<string>)
       i += best.toks.length;
     } else i++;
   }
+  if (proof) return hits;
   if (officeCtx && !hits.some((h) => h.id === 'skill:microsoft-teams')) {
     const tm = /\bTeams\b/.exec(s);
     if (tm && !hits.some((h) => tm.index < h.end && tm.index + tm[0].length > h.start)) {
@@ -251,7 +281,7 @@ export function extractProfileConcepts(text: string, cc = ''): Set<string> {
       if (negatedAt(s, lh.start)) continue;
       for (const id of lh.ids) out.add(id);
     }
-    for (const h of dictionaryHits(s, shouting)) {
+    for (const h of [...dictionaryHits(s, shouting), ...dictionaryHits(s, shouting, undefined, true)]) {
       if (!PROFILE_CONCEPT_TYPES.has(h.t)) continue;
       if (getConcept(h.id)?.soft) continue;
       if (negatedAt(s, h.start)) continue;
@@ -469,6 +499,21 @@ export function isDutyOnly(sen: Pick<Sentence, 'kind' | 'text'>): boolean {
   if (DUTY_VERB.test(sen.text)) return !OUTRIGHT.test(sen.text);
   if (sen.kind === 'none' && SKILL_LIST_PREFIX.test(sen.text) && dictionaryHits(sen.text, false).filter((h) => SKILL_TYPES.has(h.t)).length >= 2) return false;
   return (sen.kind === 'duty' || sen.kind === 'none') && !CANDIDATE.test(sen.text.replace(AS_NEEDED, '')) && !ASKS.test(sen.text);
+}
+/** The same for Malay and Chinese ads ("Membuat kerja kimpalan", "负责收银"). */
+const DUTY_VERB_MS_ZH = /^[\s\-–•*\d.)]*(?:(?:untuk|dan)\s+)?(?:meng?\w{4,}|mem\w{4,}|men\w{4,}|melaku\w+|melayan\w*|bertanggungjawab|berkhidmat|jaga|buat|bantu|sedia\w*|susun|cuci|kemas|masak|hantar|angkat|pandu|urus\w*|pasang|baiki|ambil|periksa|kendali\w*|kawal)\b|^[\s\-–•*\d.)、]*(?:负责|协助|处理|管理|执行|操作|维护|安排|准备|检查|进行|制作|接待|提供|跟进|维修|安装|清洁|清理|包装|驾驶|送货|招呼|收银)/iu;
+/** "• Cash handling", "2. Wiring of panels": a listed task without a verb we know. */
+const LISTED = /^\s*(?:[-–•*▪●✔✅➢]|\(?\d{1,2}[.)])\s*/u;
+/**
+ * Task lines before an ad's first heading. Ads from job portals often have no heading of their own, only the
+ * portal's "Job details" block at the end, so `readable` leaves all their tasks out.
+ */
+function looseDuties(sentences: Sentence[], structured: boolean): string[] {
+  if (!structured) return [];
+  return sentences
+    .filter((x) => x.kind === 'none' && !COMPANY_OR_BENEFIT.test(x.text) && !isOffer(x.text) && !NEGATED.test(x.text) && !tagDump(x.text))
+    .filter((x) => DUTY_VERB.test(x.text.replace(LISTED, '')) || DUTY_VERB_MS_ZH.test(x.text) || (x.bullet && x.text.split(/\s+/).length <= 14))
+    .map((x) => x.text);
 }
 const OUTRIGHT = /\b(?:must|able to|ability to|proficien\w*|knowledge (?:of|in)|familiar(?:ity)? with|experience (?:in|with)|experienced in|skilled in|mampu|wajib|mesti)\b|必须|熟悉|掌握/i;
 /** A line that opens with what the job does ("Maintain records in the ATS", "To perform housekeeping", "Ensuring service"), in any section. */
@@ -781,7 +826,7 @@ function coordinatedEngineeringHits(s: string, existing: Hit[], taken: Span[]): 
  */
 const EDU_STRONG: Array<[number, RegExp]> = [
   [5, /\bph\.?\s?d\b\.?|\bdoctorate\b|\bdoctoral degree\b|博士/gi],
-  [4, /\bmaster(?:'|’)?s\b(?:\s+degree)?|\bmaster(?:\s+degree|\s+of\s+(?:science|arts|engineering|business|technology|computer|information|finance|management|public|laws?|education|data)\b|\s+in\b)|\bmba\b|\bm\.sc\b|\bmsc\b|\bm\.?eng\b|\bpost-?\s?graduate degree\b|\bsarjana(?! muda)\b|硕士|研究生/gi],
+  [4, /\bmaster(?:'|’)?s\b(?!\s+of\s+(?:their|our|your|his|her|its|the\s+(?:craft|trade|art\b)))(?:\s+degree)?|\bmaster(?:\s+degree|\s+of\s+(?:science|arts|engineering|business|technology|computer|information|finance|management|public|laws?|education|data)\b|\s+in\b)|\bmba\b|\bm\.sc\b|\bmsc\b|\bm\.?eng\b|\bpost-?\s?graduate degree\b|\bsarjana(?! muda)\b|硕士|研究生/gi],
   [3, /\bgraduate diploma\b|\bbachelor(?:'|’)?s?(?:\s+degree)?|\bundergraduate degree\b|\bundergraduate\b(?=\s+(?:or|\/)\s+post-?\s?graduate\s+degree)|\b(?:university|tertiary) (?:degree|graduates?)\b|\buniversity graduate\b|\btertiary (?:education(?!\s+institution)|qualifications?)\b|\bb\.?sc\b|\bb\.?eng\b|\bijazah(?: sarjana muda)?\b|\bsarjana muda\b|本科|学士|\bdegree\b|大学学位|本科学位|学位/gi],
   [2, /\b(?:advanced\s+|higher\s+)?diploma\b|\bdi\s*ploma\b|\bassociate(?:'|’)?s? degree\b|\bassociate\b(?=\s+or\s+bachelor)|\b(?:2|two)[\s-]year degree\b|\bpolytechnic\b|\bdip\b\.?|\bDKM\b|\bDVM\b|\bDLKM\b|大专|专科|大专文凭|专科文凭|(?:相关(?:科系|专业)|专业|科系)文凭|理工学院/gi],
   [1, /\b(?:spmv?|stpm|pt3|pmr|upsr|skm)\b|\b(?:higher\s+)?nitec\b|\bhigh school\b(?:\s+(?:diploma|graduate|certificate))?|\bsecondary\s*(?:school|education|level|4|5|or higher|and above)\b|\bmatriculation\b|\bfoundation (?:studies|programme|program|course|year)\b|\bprofessional certificate\b|高中|中学(?!习)|中专|初中/gi],
@@ -793,7 +838,7 @@ const EDU_STRONG: Array<[number, RegExp]> = [
 ];
 /** Weak words that count only inside a list of levels ("SPM / Certificate / Diploma") or after "at least". */
 const EDU_WEAK = /\b(?:certificate|secondary|sijil)\b/gi;
-const NOT_EDU = /\b(?:degree of\b|(?:high|great|significant|reasonable|fair|some|certain|moderate|to a)\s+degree|(?:360|180)\s*[- ]?degree|\d+\s*degrees?\b|degree (?:students?|programmes?|courses?) (?:at|from)|accredited degree (?:programmes?|programs?)|scrum master|master (?:data|plan|schedule|file|list|record|class|chef|craftsman|of ceremonies|planner|scheduler|trainer|technician)|mastering|mastery|diploma (?:students?|programmes?) (?:at|from))/gi;
+const NOT_EDU = /\b(?:degree of\b|(?:high|great|significant|reasonable|fair|some|certain|moderate|to a)\s+degree|(?:360|180)\s*[- ]?degree|\d+\s*degrees?\b|degree (?:students?|programmes?|courses?) (?:at|from)|accredited degree (?:programmes?|programs?)|scrum master|skm (?:software|power\s*tools?|ptw)|dip (?:the|it|in|into|fried|food|chicken|ice|sauces?)\b|master (?:data|plan|schedule|file|list|record|class|chef|craftsman|of ceremonies|planner|scheduler|trainer|technician)|mastering|mastery|diploma (?:students?|programmes?) (?:at|from))/gi;
 
 interface EduHit { tier: number; start: number; end: number }
 
@@ -852,12 +897,24 @@ function yearsHits(s: string): YearsHit[] {
 /** Does the sentence talk about work experience at all (not "5 years warranty")? */
 const EXPERIENCE_CUE = /\b(?:experience|exp\b|experienced|working|work(?:ed)?|in (?:a|an|the)\b|as (?:a|an)\b|selling|managing|leading|handling|driving|pengalaman|bekerja|berpengalaman)|\b(?:years?|yrs?)['’]?\s+(?:in|of|as|at|with|selling|managing|leading|handling|driving|hands-on|relevant|related|post)\b|\b(?:years?|yrs?)\s*\((?:required|preferred)\)|经验|工作/i;
 
+/** At most this many skills that only show what the work is; they are saved in every public job file. */
+const MAX_PROOF = 10;
+const countsAsSkill = (s: string, h: Hit) =>
+  SKILL_TYPES.has(h.t) && !getConcept(h.id)?.soft && !negatedAt(s, h.start) && !notAnAskAt(s, h.start) && !softUse(s, h.start, h.end);
+/** Work named by `Concept.proof` words, where no known ask, licence or field of study already uses the same words. */
+function proofIds(s: string, used: Span[], shorts: ReadonlyMap<string, string>): string[] {
+  return dictionaryHits(s, false, undefined, true, shorts)
+    .filter((h) => countsAsSkill(s, h) && !used.some(([a, b]) => h.start < b && h.end > a))
+    .map((h) => h.id);
+}
+
 export function extractRequirements(input: ExtractInput): JobReqs {
   const text = String(input.description || '');
   const cc = String(input.cc || '').toUpperCase();
   const sentences = segment(text);
   const structured = hasHeadings(sentences);
   const names = companyNames(text);
+  const shorts = explainedShorts(text);
   const out = new Map<string, Req>();
   const outKind = new Map<string, Sentence['kind']>();
   let group = 0;
@@ -878,6 +935,7 @@ export function extractRequirements(input: ExtractInput): JobReqs {
   // Skills a duty line names ("Handle cashiering duties", "Maintain records in SAP") are what
   // the job does, not what the ad asks; they are read after the rest.
   const duties: Req[] = [];
+  const proofs: string[] = [];
   const edu: Array<{ tier: number; q: string; s: Strength; alt: number[] }> = [];
   const yrs: Array<{ n: number; q: string; s: Strength }> = [];
 
@@ -890,9 +948,10 @@ export function extractRequirements(input: ExtractInput): JobReqs {
     const licences = conditionsOnly ? [] : licenceHits(s, cc);
     for (const lh of licences) taken.push([lh.start, lh.end]);
 
-    const dictHits = dictionaryHits(s, shouting, names).filter((h) => !taken.some(([a, b]) => h.start < b && h.end > a));
+    const dictHits = dictionaryHits(s, shouting, names, false, shorts).filter((h) => !taken.some(([a, b]) => h.start < b && h.end > a));
     const hits = conditionsOnly ? dictHits : [...dictHits, ...coordinatedSkillHits(s, dictHits, taken)];
     const subjects = subjectSpans(s);
+    if (!conditionsOnly && !isOffer(s)) proofs.push(...proofIds(s, [...taken, ...subjects, ...hits.map((h) => [h.start, h.end] as Span)], shorts));
     // A duty-section line still asks for education unless it is a task ("Train staff with a diploma …" is rare).
     const eduHits = conditionsOnly || (sen.kind === 'duty' && DUTY_VERB.test(s)) ? [] : educationHits(s);
     const yearHits = conditionsOnly || !EXPERIENCE_CUE.test(s) ? [] : yearsHits(s);
@@ -1039,7 +1098,14 @@ export function extractRequirements(input: ExtractInput): JobReqs {
     }
   }
 
-  // A skill named only in duties ("Apply IaC using Terraform") is shown as preferred, never required.
+  for (const s of looseDuties(sentences, structured)) {
+    const taken = licenceHits(s, cc).map((l) => [l.start, l.end] as Span);
+    const subjects = subjectSpans(s);
+    const found = dictionaryHits(s, false, names, false, shorts).filter((h) => ![...taken, ...subjects].some(([a, b]) => h.start < b && h.end > a));
+    for (const h of found) if (countsAsSkill(s, h)) proofs.push(h.id);
+    proofs.push(...proofIds(s, [...taken, ...subjects, ...found.map((h) => [h.start, h.end] as Span)], shorts));
+  }
+
   for (const r of duties) if (!out.has(r.id)) add({ ...r, s: 'p' });
 
   // Education: the lowest level any required line accepts; else the lowest preferred one.
@@ -1064,7 +1130,8 @@ export function extractRequirements(input: ExtractInput): JobReqs {
   let c = text.length < 200 ? 0.2 : structured ? 0.85 : 0.55;
   if (!r.length) c = Math.min(c, 0.15);
   else if (r.length === 1) c = Math.min(c, 0.45);
-  return { v: RULES_VERSION, r, l: adLanguage(text), c: Math.round(c * 100) / 100 };
+  const work = [...new Set(proofs)].filter((id) => !out.has(id)).slice(0, MAX_PROOF);
+  return { v: RULES_VERSION, r, ...(work.length ? { w: work.map((id) => id.replace(/^skill:/, '')).join(',') } : {}), l: adLanguage(text), c: Math.round(c * 100) / 100 };
 }
 
 const EDU_LEVEL = ['', 'high_school', 'diploma', 'bachelor', 'master', 'doctorate'];
