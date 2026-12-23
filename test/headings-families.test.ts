@@ -60,3 +60,11 @@ test('headNounFamily and tightened toxic regexes stop modifier collisions', () =
   assert.equal(familyOf('営業担当'), 'sales / marketing');
   assert.equal(familyOf('ソフトウェアエンジニア'), 'tech / software / data');
 });
+
+test('tailors, butchers and gardeners are not building trades', () => {
+  for (const t of ['Tailor', 'Tukang Jahit', 'Sewing Operator', '裁缝']) assert.equal(familyOf(t), 'production / factory', t);
+  assert.equal(familyOf('Butcher'), 'F&B / kitchen');
+  assert.equal(familyOf('Tukang Masak'), 'F&B / kitchen');
+  assert.equal(familyOf('Tukang Kebun'), 'agriculture');
+  assert.equal(familyOf('Tukang Paip'), 'construction / trades');
+});
