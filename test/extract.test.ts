@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractRequirements, quoteInAd } from '../src/extract.js';
 import { segment } from '../src/segment.js';
+import { isBroaderThan } from '../src/concepts.js';
 import { familiesOf, familyOf } from '../src/families.js';
 
 const ids = (description: string, cc = 'MY', title = '') => extractRequirements({ description, cc, title }).r.map((r) => `${r.s}:${r.id}${r.g ? '#' : ''}`);
@@ -635,4 +636,110 @@ test('short degree acronyms (BS/MS/BA/B.S./M.S.) extract cleanly and mask study 
   assert.equal(edu('Test BE and MOBILE components'), undefined);
   const msExcel = extractRequirements({ description: 'Requirements:\n- Proficient in MS Excel in Accounting' });
   assert.ok(msExcel.r.some((r) => r.id === 'skill:accounting'), JSON.stringify(msExcel.r));
+});
+
+test('an education level named for another reason is not asked for', () => {
+  const edu = (description: string) => extractRequirements({ title: 'Officer', description, cc: 'SG' }).r.filter((r) => r.t === 'education').map((r) => `${r.s}${r.n}`);
+  assert.deepEqual(edu('Requirements\n- Works in a commercial (factory / condo / mall / polytechnic) environment.'), []);
+  assert.deepEqual(edu('Benefits for you\n- Financial assistance for undergraduate, graduate, and MBA programs to support your growth.'), []);
+  assert.deepEqual(edu('Requirements\n- Master\'s Certificate of Competency (COC), with at least 2 years in a management role on board.'), []);
+  assert.deepEqual(edu('Requirements\n- Fresh degree holder welcome to apply'), []);
+  assert.deepEqual(edu('Requirements\n- Ask for Mr Meng at the front desk'), []);
+  assert.deepEqual(edu('Requirements\n- Minimum Polytechnic Diploma in Engineering'), ['r2']);
+  assert.deepEqual(edu('Requirements\n- MEng or M.Eng. in Civil Engineering'), ['r4']);
+  assert.deepEqual(edu('Requirements\n- Master\'s degree in Finance required'), ['r4']);
+});
+
+test('a marker at the end of a line speaks for the whole list before it', () => {
+  const skills = (line: string) => Object.fromEntries(extractRequirements({ title: 'Officer', description: `Requirements\n- ${line}`, cc: 'SG' }).r.filter((r) => r.t === 'skill' || r.t === 'tool').map((r) => [r.id, r.s]));
+  assert.equal(skills('Practical experience with bookkeeping, statistics, and accounting is an added advantage;')['skill:statistics'], 'p');
+  assert.equal(skills('Able to raise revenue or save cost (SQL is a strong plus).')['skill:sql'], 'p');
+  assert.equal(skills('Knowledge of Python, Java, and SQL (preferred).')['skill:sql'], 'p');
+  assert.equal(skills('Must know Python; Java is a plus')['skill:python'], 'r');
+  assert.equal(skills('Minimum 2 years with SAP, and SQL is a plus')['skill:sap-erp'], 'r');
+});
+
+test('recruiter notices, degree subjects and tasks are no asks for a skill', () => {
+  const must = (line: string) => extractRequirements({ title: 'Officer', description: `Requirements\n- Good attitude\n- ${line}`, cc: 'SG' }).r.filter((r) => (r.t === 'skill' || r.t === 'tool') && r.s === 'r').map((r) => r.id);
+  assert.deepEqual(must('These tools assist our recruitment team but do not replace human judgment.'), []);
+  assert.deepEqual(must('BSc, MSc or Ph.D. in Physics / Maths / Electrical Engineering, or equivalent.'), []);
+  assert.deepEqual(must('Work on live marketing campaigns'), []);
+  assert.ok(must('Experience in recruitment').includes('skill:recruitment'));
+});
+
+test('a PhD degree is not also a Bachelor, and pupils are not a level of education', () => {
+  const edu = (line: string) => extractRequirements({ title: 'Officer', description: `Requirements\n- ${line}`, cc: 'SG' }).r.filter((r) => r.t === 'education').map((r) => r.n);
+  assert.deepEqual(edu('A PhD degree in Chemistry'), [5]);
+  assert.deepEqual(edu('Doctoral degree in Physics'), [5]);
+  assert.deepEqual(edu('Experience teaching secondary school students'), []);
+  assert.deepEqual(edu('Secondary school education'), [1]);
+});
+
+test('headings in the employer\'s own words', () => {
+  const kinds = segment('✨ What You’ll Do\n✏️ Handle weekly stock counts\n✨ Requirements | 任职要求\n💻 Proficiency in Excel').map((s) => s.kind);
+  assert.deepEqual(kinds, ['duty', 'req']);
+  const ad = 'Must-Have Requirements:\n• Possess a valid Singapore Class 3 driving licence.\nGood-to-Have Requirements:\n• Class 4 driving licence for bigger trucks.';
+  const strength = Object.fromEntries(extractRequirements({ title: 'Driver', description: ad, cc: 'SG' }).r.map((r) => [r.id, r.s]));
+  assert.equal(strength['licence:sg-3'], 'r');
+  assert.equal(strength['licence:sg-4'], 'p');
+});
+
+test('a degree or a professional body is one demand, "with" makes it two', () => {
+  const group = (line: string) => {
+    const r = extractRequirements({ title: 'Accountant', description: `Requirements:\n- ${line}`, cc: 'MY' }).r;
+    const edu = r.find((x) => x.t === 'education');
+    const body = r.find((x) => x.id === 'permit:acca');
+    return edu?.g !== undefined && edu.g === body?.g;
+  };
+  assert.equal(group('Degree in Accounting and/or ACCA'), true);
+  assert.equal(group('Degree in Accounting, with ACCA'), false);
+});
+
+test('lower secondary school is no demand', () => {
+  const edu = (line: string) => extractRequirements({ title: 'Cleaner', description: `Requirements:\n- ${line}`, cc: 'MY' }).r.filter((x) => x.t === 'education').map((x) => x.s);
+  assert.deepEqual(edu('Minimum PMR / PT3'), []);
+  assert.deepEqual(edu('Minimum SPM'), ['r']);
+  assert.deepEqual(edu('PMR or SPM'), ['p']);
+});
+
+test('departments the job works with are not skills', () => {
+  const ids = extractRequirements({ title: 'Planner', description: 'Requirements:\n- Proficient in Excel\nResponsibilities:\n- Coordinate with the Purchasing, Accounting and Logistics departments', cc: 'SG' }).r.map((r) => r.id);
+  assert.deepEqual(ids.filter((i) => i.startsWith('skill:')), ['skill:microsoft-excel']);
+});
+
+test('a school or a level that is taught is not the schooling asked', () => {
+  const of = (...lines: string[]) => extractRequirements({ title: 'Teacher', description: `Requirements:\n${lines.map((l) => `- ${l}`).join('\n')}`, cc: 'SG' }).r.filter((r) => r.t === 'education').map((r) => r.n);
+  const degree = "Bachelor's degree in Education";
+  for (const line of [
+    'We seek a qualified Teacher of Physics to join our Secondary School', 'Reports To: Middle/High School Principal', 'Name of Authority: Sample High School',
+    'Experience teaching Chemistry at O Level and A Level', 'Familiar with the Cambridge curriculum, IGCSE and A-Level', 'At least 2 years of experience teaching at secondary level',
+    'A Level B academic is expected to contribute to teaching', 'Supports students from admission and matriculation to graduation', 'Teaching experience in diploma and degree programmes',
+    'Experience with the IB Diploma Programme',
+  ]) assert.deepEqual(of(line, degree), [3], line);
+  // The paper itself still counts, also in a teaching ad.
+  assert.deepEqual(of('Minimum O Level to teach primary pupils'), [1]);
+  assert.deepEqual(of('Possess at least a Diploma in Education or teaching'), [2]);
+  assert.deepEqual(of('SPM or Diploma, able to teach children'), [1, 2]);
+  assert.deepEqual(of('Secondary school certificate and tutoring experience'), [1]);
+  assert.deepEqual(of('O Level'), [1]);
+  assert.deepEqual(of('High school graduate'), [1]);
+  assert.equal(edu("Bachelor's Degree, Postgraduate Diploma or Professional Degree in Engineering")?.n, 3);
+});
+
+test('a title that is itself a registered post asks for its paper', () => {
+  has(ids('Kerja syif di kilang.', 'MY', 'Chargeman A0'), 'r:permit:my-chargeman');
+  has(ids('Kerja di tapak.', 'MY', 'Safety and Health Officer'), 'r:permit:my-sho');
+  has(ids('Day to day site work.', 'SG', 'Resident Technical Officer'), 'r:permit:sg-rto');
+  // Not for those who only help the holder, and other papers only when the title says must.
+  lacks(ids('Help the chargeman on site.', 'MY', 'Assistant Chargeman'), 'my-chargeman');
+  has(ids('Site work.', 'MY', 'General Worker (Must have Greencard)'), 'r:permit:cidb-green-card');
+  lacks(ids('Site work.', 'MY', 'General Worker (Greencard provided)'), 'cidb-green-card');
+  // Nor when the line only names a colleague who holds it.
+  lacks(ids('Requirements:\n- Work closely with the Safety & Health Officer (SHO) on site', 'MY'), 'my-sho');
+  has(ids('Requirements:\n- Registered Safety & Health Officer (SHO) with DOSH', 'MY'), 'r:permit:my-sho');
+});
+
+test('a car licence is no step towards a goods licence', () => {
+  assert.equal(isBroaderThan('licence:my-d', 'licence:my-gdl'), false);
+  assert.equal(isBroaderThan('licence:driving', 'licence:my-gdl'), true);
 });

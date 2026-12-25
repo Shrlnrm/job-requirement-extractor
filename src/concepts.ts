@@ -154,7 +154,10 @@ export function heldClosure(ids: Iterable<string>): Set<string> {
 }
 
 export function isBroaderThan(broad: string, narrow: string): boolean {
-  return broad !== narrow && heldClosure([narrow]).has(broad);
+  if (broad === narrow) return false;
+  // A car licence is no step towards a goods licence, though every goods driver holds one.
+  if (narrow.startsWith('licence:')) return Boolean(byId.get(narrow)?.broader?.some((b) => b === broad || isBroaderThan(broad, b)));
+  return heldClosure([narrow]).has(broad);
 }
 
 /** Knowing only the wide skill ("welding") is half of a narrow one ("TIG welding"). */
@@ -195,3 +198,8 @@ export function searchConcepts(q: string, opts: { types?: ReadonlySet<ReqType>; 
   }
   return scored.sort((a, b) => a[0] - b[0]).slice(0, limit).map(([, c]) => c);
 }
+
+/** Papers that make the post: nobody is hired as a chargeman, a LEW or a registered counsellor without them. */
+export const POST_PAPERS: ReadonlySet<string> = new Set([
+  'my-chargeman', 'my-wireman', 'sg-lew', 'boilerman', 'my-sho', 'sg-wsho', 'my-counsellor', 'sg-counsellor', 'sg-psychologist', 'sg-rto', 'sg-pe', 'my-doe', 'plumber', 'welder-cert', 'sg-sss', 'sg-fsm',
+].map((id) => `permit:${id}`));

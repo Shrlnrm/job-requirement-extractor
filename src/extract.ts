@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
-import { allConcepts, getConcept, onConceptsChange } from './concepts.js';
+import { POST_PAPERS, allConcepts, getConcept, onConceptsChange } from './concepts.js';
 import { explainedShorts, settleShort } from './short-terms.js';
 import { segment, hasHeadings, type Sentence } from './segment.js';
 import type { JobReqs, Req, ReqType, Strength } from './types.js';
 
 // Deterministic rules + taxonomy requirement extractor (EN, MS, ZH).
 // Every emitted requirement includes a verbatim substring quote from the job ad.
-export const RULES_VERSION = 14;
+export const RULES_VERSION = 17;
 
 export interface ExtractInput {
   title?: string;
@@ -118,6 +118,57 @@ function index(): Map<string, Entry[]> {
   return INDEX;
 }
 
+/**
+ * Words that mean something else in their sentence: "Chinese cuisine" is food, not a language; "tailoring support
+ * to each child" is no sewing; working in a cold room is not repairing one. `b` reads what comes before, `a` what follows.
+ */
+const OTHER_SENSE: Record<string, { word: RegExp; b?: RegExp; a?: RegExp }> = {
+  'skill:garment-sewing-and-tailoring': { word: /^tailoring$/i, a: /^\s+(?!(?:and|or|skills?|experience|work|shops?|house|trade|industry|services?|business|background|alterations?|techniques?|machines?|department)\b)[a-z]/i },
+  'skill:commercial-refrigeration': { word: /^cold room$/i, b: /\b(?:work\w*|comfortable|in|inside|into|enter\w*|from|to|at)\s+(?:in\s+)?(?:an?\s+|the\s+|our\s+)?$/i, a: /^\s*(?:\(|environments?|conditions?|temperatures?|storage|inventory|safety|area|setting|allowance|packer|or\b|and\b)/i },
+  'skill:recruitment': { word: /^recruitment$/i, a: /^\s+(?:cent(?:er|re)s?|agenc\w*|express|fairs?|drives?|day|exercise|purposes?)\b/i },
+  'skill:security-patrol': { word: /^access control$/i, b: /\b(?:data|cloud|network|identity|cyber\w*|information|database|system|software|api)\b/i, a: /^\s*(?:polic\w*|and security best|models?|lists?|matri\w*)/i },
+  // "Follow standard operating procedures", "in compliance with accounting policies": rules to keep, not a skill to have.
+  'skill:sop-development': { word: /^standard operating/i, b: /\b(?:adher\w*|follow\w*|compl(?:y|ies|ying|iance)|accordance|according|abide|mematuhi|mengikut|patuh)\b[^.;]{0,60}$/i, a: /^s?\b(?!\s*(?:writing|development|drafting))/i },
+  'skill:accounting': { word: /./, b: /\b(?:in accordance|in compliance|complying|comply|following) with[^.;]{0,50}$/i },
+  'skill:quality-assurance': { word: /./, b: /\bcomply with\s*$/i },
+  'skill:auditing': { word: /./, b: /\b(?:follow|comply with)\b[^.;]{0,30}$/i },
+  'skill:beauty-treatment': { word: /^facials?$/i, a: /^\s+(?:features?|recognition|expressions?|images?|id)\b/i },
+  'skill:power-distribution': { word: /^mcc$/i, b: /\b(?:gcc|cloud|azure|aws)\b.{0,30}$/i },
+  'skill:google-cloud-platform': { word: /^gcp$/i, b: /(?:临床|药物|clinical|ich).{0,40}$/i },
+  'skill:diagnostic-radiography-ct-mri-pacs': { word: /./, b: /\b(?:security|screening|baggage|cargo)\b.{0,60}$/i, a: /^\s*(?:machines?|scanners?|screening)\b.{0,40}\b(?:baggage|cargo|security)\b/i },
+  'skill:interior-fitout': { word: /./, b: /\bor\s*$/i },
+  'skill:spc-quality': { word: /^spc$/i, b: /pharmac/i },
+  'skill:public-relations': { word: /^pr$/i, b: /\b(?:singaporeans?|citizens?|sg|sc)\s*(?:[/&,]|and|or)?\s*$/i, a: /^s?\s*(?:only|status|holders?)\b/i },
+  'skill:welding-procedure-wps-pqr': { word: /^wps$/i, b: /\b(?:excel|word|office)\b.{0,15}$/i, a: /^\s*(?:office|spreadsheets?|excel)\b/i },
+  'skill:agile': { word: /^agile$/i, a: /^\s*(?:thinkers?|mindset|and (?:adaptable|flexible)|personality|learners?)\b/i },
+  'permit:my-sho': { word: /^jkkp$/i, b: /\bboiler\w*\b.{0,60}$/i },
+  'skill:google-forms': { word: /./, b: /\bapply\b.{0,80}$/i },
+  'skill:nursing': { word: /^护理$/, b: /(?:脸部|面部|皮肤|肌肤|美容|头发|身体|美甲)\s*$/ },
+  'skill:unity': { word: /^unity$/i, a: /^\s+catalog/i },
+  'skill:picking-packing': { word: /^packing$/i, a: /^\s+house/i },
+  'skill:microsoft-teams': { word: /teams$/i, b: /\b(?:interview|session|briefing)\b.{0,60}$/i },
+  'skill:due-diligence': { word: /./, b: /\b(?:vetting|online|background)\b.{0,40}$/i, a: /^\s+(?:search\w*|checks?)\b/i },
+  'skill:campaign-management': { word: /^marketing campaigns$/i, a: /^\s+to life\b/i },
+  'skill:housekeeping': { word: /^linens?$/i, b: /\b(?:chinaware|flatware|glassware|tableware|cutlery|crockery|table|napkins?)\b.{0,30}$/i },
+};
+/** "Italian or general cuisine", "Chinese, Indian and Western dishes": a kitchen, not a language. */
+const FOOD_AFTER = /^(?:\s*(?:,|and|or|&|\/)\s*[\w-]+){0,4}\s+(?:cuisines?|foods?|dish(?:es)?|cook(?:ing|s)?|chefs?|kitchens?|restaurants?|culinary|medicines?|new year|teas?|pastr\w*|noodles?|herb\w*|banquets?|wok|roast\w*|bbq)\b/i;
+/** "Coordinate with Purchasing, Production and Logistics departments": who they work with, not what they can do. */
+const DEPARTMENTS = /\b(?:with|between|across|to|assist(?:ing)?|support(?:ing)?)\s+((?:(?:the|our|other|internal|relevant|various|different|cross-functional)\s+)*(?:[\w&/-]+(?:\s+[\w&/-]+){0,2}\s*(?:,\s*(?:and\s+)?|\band\s+|&\s*))+[\w&/-]+(?:\s+[\w&/-]+){0,2}|(?:the|our)\s+[\w&/-]+(?:\s+[\w&/-]+){0,2})\s+(?:departments?|teams?|divisions?|colleagues|personnel)\b/gi;
+function departmentSpans(s: string): Span[] {
+  if (!/\b(?:departments?|teams?|divisions?|colleagues|personnel)\b/i.test(s)) return [];
+  return [...s.matchAll(DEPARTMENTS)].map((m) => [m.index + m[0].indexOf(m[1]), m.index + m[0].indexOf(m[1]) + m[1].length] as Span);
+}
+/** "Work closely with the Safety & Health Officer", "help the chargeman": the paper is that person's, unless the line talks of papers. */
+const HOLDER_BEFORE = /\b(?:assist(?:s|ing)?|help(?:s|ing)?|support(?:s|ing)?|report(?:s|ing)?(?: directly)? to|liais\w+|coordinat\w+|work(?:s|ing)?(?: closely)? with|accompany(?:ing)?|(?:in the )?absence of|under(?: the)?(?: supervision| guidance| instructions?)(?: of)?|membantu|bantu|bersama|di bawah)\b[^.;•\n]{0,45}$/i;
+const OF_PAPERS = /\b(?:cert\w*|licen[cs]e\w*|sijil|lesen|lessen|competen\w*|kekompetenan|registered|registration|berdaftar|card|kad|act as|as an?)\b/i;
+const otherSense = (id: string, s: string, start: number, end: number): boolean => {
+  if (POST_PAPERS.has(id) && !OF_PAPERS.test(s) && HOLDER_BEFORE.test(s.slice(0, start))) return true;
+  if (id.startsWith('language:') && FOOD_AFTER.test(s.slice(end))) return true;
+  const o = OTHER_SENSE[id];
+  return Boolean(o && o.word.test(s.slice(start, end)) && (o.b?.test(s.slice(0, start)) || o.a?.test(s.slice(end))));
+};
+
 export interface Hit {
   id: string;
   t: ReqType;
@@ -134,7 +185,11 @@ const LEVEL_LETTER_BEFORE = /\b(?:level|class|kelas|grade|gred|vitamin|hepatitis
  * Longest alias match at each position; matches never overlap. `proof` reads the names that only show what
  * the work is instead (`Concept.proof`), so they can never take a word away from an ask.
  */
-export function dictionaryHits(s: string, shouting = false, names?: Set<string>, proof = false, shorts?: ReadonlyMap<string, string>): Hit[] {
+/** "http://www.contoh.my" names no skill; blanks keep every place in the line where it was. */
+const WEB_ADDRESS = /\b(?:https?:\/\/|www\.)\S+|\S+@\S+\.\S+/gi;
+
+export function dictionaryHits(line: string, shouting = false, names?: Set<string>, proof = false, shorts?: ReadonlyMap<string, string>): Hit[] {
+  const s = line.replace(WEB_ADDRESS, (m) => ' '.repeat(m.length));
   const toks = tokenize(s);
   const idx = index();
   const lower = s.toLowerCase();
@@ -153,13 +208,14 @@ export function dictionaryHits(s: string, shouting = false, names?: Set<string>,
         const written = s.slice(toks[i].start, end);
         if (written !== e.cs![0] && written !== `${e.cs![0]}s`) continue;
         const rest = `${s.slice(0, toks[i].start)} ${s.slice(end)}`;
-        if ((e.short.need && !e.short.need.test(rest)) || e.short.not?.test(rest)) continue;
+        if ((e.short.need && !e.short.need.test(rest)) || e.short.not?.test(rest) || otherSense(e.id, s, toks[i].start, end)) continue;
         const settled = shorts?.size ? settleShort(e.id, shorts.get(e.cs![0])) : e.id;
         if (!settled) continue;
         best = settled === e.id ? e : { ...e, id: settled, t: getConcept(settled)!.t };
         break;
       }
       if (e.block?.some((b) => lower.includes(b))) continue;
+      if (otherSense(e.id, s, toks[i].start, toks[i + e.toks.length - 1].end)) continue;
       // Bare "MCP" means Model Context Protocol only in AI/LLM/agent contexts, not electrical/machinery certs.
       if (e.id === 'skill:model-context-protocol' && e.toks.length === 1 && !/\b(llm|ai|agent\w*|anthropic|claude|openai|cursor|prompt|tool[- ]?call|rag|vector|embedding|langchain|copilot|model context)\b/i.test(s)) continue;
       // A one-letter name glued to another word or following a level/grade word ("Level B or C") is not a language/skill.
@@ -489,7 +545,7 @@ const AS_NEEDED = /\b(?:as|when|where|if|whenever)\s+(?:and\s+when\s+)?(?:requir
  * A sentence that tells the candidate what they get or who the company is ("You'll get hands-on
  * exposure to …", "We share a devotion to patient care", "At Kyndryl, …"): no skill in it is asked.
  */
-const OFFER = /^(?:we\b|our\b|at [A-Z]\w+,|this dedication|join\b|opportunity\b|your journey begins|tools provided|you(?:'|’)?ll (?:get|gain|have|receive|enjoy|join|learn|grow|be part)|you will (?:get|gain|have the|receive|enjoy|join|learn|grow|be part)|if you need|all official)|\b(?:opportunit(?:y|ies) to (?:work|join|gain|learn|grow|lead|develop|build|explore|be|deepen|expand)|this role offers|gain (?:valuable )?exposure|tools provided|rewards? (?:&|and) benefits|while (?:expanding|growing|developing) your|(?:foundation|opportunity|chance|program(?:me)?)\s+to\s+(?:develop|build|learn)\s+(?:[\w-]+\s+){0,2}skills?|(?:our|the) client (?:is|specialises|specializes)|believes? that|is driven by|we are driven by|you have the opportunity|chance to (?:work|learn|gain)|gain (?:exposure|knowledge) (?:to|of))\b|公司业务涵盖|有兴趣学习/i;
+const OFFER = /^(?:we\b|our\b|if you (?:enjoy|love|thrive)\b|[^.;]{0,80},\s+we (?:use|combine|offer|provide|build|help|operate|deliver)\b|at [A-Z]\w+,|this dedication|join\b|opportunity\b|your journey begins|tools provided|you(?:'|’)?ll (?:get|gain|have|receive|enjoy|join|learn|grow|be part)|you will (?:get|gain|have the|receive|enjoy|join|learn|grow|be part)|if you need|all official)|\b(?:opportunit(?:y|ies) to (?:work|join|gain|learn|grow|lead|develop|build|explore|be|deepen|expand|take)|this role offers|we(?:'|’)?(?:ll| will) (?:train|teach) you|get hands-on experience|gain (?:valuable )?exposure|tools provided|rewards? (?:&|and) benefits|while (?:expanding|growing|developing) your|(?:foundation|opportunity|chance|program(?:me)?)\s+to\s+(?:develop|build|learn)\s+(?:[\w-]+\s+){0,2}skills?|(?:our|the) client (?:is|specialises|specializes)|believes? that|is driven by|we are driven by|you have the opportunity|chance to (?:work|learn|gain)|gain (?:exposure|knowledge) (?:to|of))\b|公司业务涵盖|有兴趣学习/i;
 const OFFER_EXEMPT = /\b(?:looking for|seeking (?:a|an|someone|candidates?|individuals?) (?:with|who)|must|required|requirement)\b/i;
 export const isOffer = (s: string) => OFFER.test(s.replace(/^[\s\-–•*]+/, '')) && !OFFER_EXEMPT.test(s);
 const SKILL_LIST_PREFIX = /^(?:programming|data|software|tools?|frameworks?|cloud|databases?|systems?|languages?|other)\s*[:：]\s*\S/i;
@@ -517,47 +573,66 @@ function looseDuties(sentences: Sentence[], structured: boolean): string[] {
 }
 const OUTRIGHT = /\b(?:must|able to|ability to|proficien\w*|knowledge (?:of|in)|familiar(?:ity)? with|experience (?:in|with)|experienced in|skilled in|mampu|wajib|mesti)\b|必须|熟悉|掌握/i;
 /** A line that opens with what the job does ("Maintain records in the ATS", "To perform housekeeping", "Ensuring service"), in any section. */
-const DUTY_VERBS = 'maintain manage provide prepare perform ensure handle assist support coordinate conduct carry/out monitor oversee lead develop design build implement operate use utilise utilize apply employ leverage take deliver source attract process collect clean cook serve check inspect liaise report review respond plan organise organize execute attend track update record drive load unload pack pick arrange contribute participate administer install repair greet answer create draft generate analyse analyze evaluate identify resolve train guide supervise schedule negotiate promote sell achieve meet replenish receive store dispatch issue verify investigate collaborate partner advise assemble capture enforce assess wear collate'.split(' ');
+const DUTY_VERBS = 'maintain manage provide prepare perform ensure handle assist support coordinate conduct carry/out monitor oversee lead develop design build implement operate use utilise utilize apply employ leverage take deliver source attract process collect clean cook serve check inspect liaise report review respond plan organise organize execute attend track update record drive load unload pack pick arrange contribute participate administer install repair greet answer create draft generate analyse analyze evaluate identify resolve train guide supervise schedule negotiate promote sell achieve meet replenish receive store dispatch issue verify investigate collaborate partner advise assemble capture enforce assess wear collate undertake host facilitate compile'.split(' ');
 /** "maintain" → maintain|maintains|maintained|maintaining; "ensure" → ensure|ensures|ensured|ensuring; "carry/out" → carry out, carries out … */
 const verbForms = (v: string) => {
   const [w, tail] = v.split('/');
   const stem = w.endsWith('e') ? `${w.slice(0, -1)}(?:e|es|ed|ing)` : w.endsWith('y') && !/[aeiou]y$/.test(w) ? `${w.slice(0, -1)}(?:y|ies|ied|ying)` : `${w}(?:s|es|ed|ing)?`;
   return tail ? String.raw`${stem}\s+${tail}` : stem;
 };
+/** "The successful candidate will be involved in …", "You will work closely with …": what the job does, whatever section it sits in. "You will need / have / be able to …" still asks. */
+const PERSON_WILL = String.raw`(?:(?:in addition|additionally|as an? [\w -]{3,40}),?\s+)?(?:the\s+|our\s+)?(?:(?:successful|ideal|selected|chosen|right|suitable|appointed)\s+)?(?:candidate|applicant|incumbent|appointee|person|hire|you)(?:\(s\))?(?:\s+(?:will|would|shall)|['’]ll)\s+(?:also\s+|then\s+|primarily\s+|mainly\s+)?`;
+const WILL_DO = String.raw`(?:be\s+(?:also\s+|mainly\s+|primarily\s+|fully\s+)?(?:responsible|involved|in charge|tasked|accountable|assigned|exposed|based|part of|the (?:main|first|key|primary)|(?!having|possessing|holding|being)\w{3,}ing\b)|play\b|work\b|join\b|help\b|report to\b|act as\b|own\b|teach\b|spend\b|focus\b)`;
 const DUTY_ADV = '(?:(?:always|strictly|safely|regularly|actively|accurately|effectively|consistently|proactively|promptly|independently)\\s+)?';
 const DUTY_VERB = new RegExp(
-  String.raw`^[\s\-–•*]*(?:(?:to|and)\s+)?${DUTY_ADV}(?:${DUTY_VERBS.map(verbForms).join('|')})\b|^[\s\-–•*]*(?:the|this) (?:role|job|position) (?:\w+ )?(?:involves|includes|requires you to)\b|^[\s\-–•*]*(?:(?:the|this) (?:role|job|position) is |you will be |will be )?responsible for\b`,
+  String.raw`^[\s\-–•*]*(?:(?:to|and)\s+)?${DUTY_ADV}(?:${DUTY_VERBS.map(verbForms).join('|')})\b|^[\s\-–•*]*(?:to\s+)?(?:(?:coach|mentor|brainstorm|represent|advocate|follow)\s|work on\b|(?:accurately|properly|promptly)\s+(?:document|file|post|enter)\b)|^[\s\-–•*]*(?:the|this) (?:role|job|position|job scope) (?:\w+ )?(?:involves|includes|requires you to|provides|supports|manages|reports|leads|oversees|handles)\b|^[\s\-–•*]*job scopes? (?:include|involve)s?\b|^[\s\-–•*]*(?:(?:the|this) (?:role|job|position) is |you will be |will be )?responsible for\b|^[\s\-–•*]*${PERSON_WILL}(?:${WILL_DO}|(?:${DUTY_VERBS.map((v) => v.replace('/', String.raw`\s+`)).join('|')})\b)`,
   'i'
+);
+
+/** "Degree in Accounting and/or ACCA, CPA": either will do, so they are one choice. "Degree in Accounting, with ACCA" asks for both. */
+const ACCOUNTING_BODY = new Set(['permit:acca', 'permit:cpa', 'permit:cima', 'permit:mia', 'permit:icaew', 'permit:cfa']);
+/** "Primary, Secondary Maths" is who is taught, not what the person finished. */
+const TAUGHT_LEVEL = /\b(?:maths?|mathematics|science|english|olympiad|syllabus|students?|pupils?|children|tuition|tutor\w*|teach\w*)\b/i;
+const STUDY_NAME = String.raw`(?:degree|bachelor\S*|diploma|ijazah)`;
+const BODY_NAME = String.raw`(?:ACCA|CPA|CIMA|MICPA|MIA|ICAEW|CFA)`;
+const OR_ELSE = String.raw`(?:\band\s*\/\s*or\b|\bor\b|\/)\s*(?:(?:an?|any|other|equivalent|recogni[sz]ed|relevant|full|partial|similar)\s+)*`;
+const DEGREE_OR_BODY = new RegExp(
+  String.raw`\b${STUDY_NAME}\b(?:(?!\b(?:with|plus|and(?!\s*\/)|hold\w*|possess\w*)\b)[^.;]){0,80}?${OR_ELSE}(?:professional\b[\w\s]{0,45}|equivalent\s*)?[\s(:,]*(?:(?:such as|e\.g\.?,?|like|i\.e\.?,?)\s*)?\(?${BODY_NAME}\b|\b${STUDY_NAME}\b(?:(?!\b(?:with|plus|and|hold\w*|possess\w*)\b)[^.;]){0,60},\s*${BODY_NAME}\b[^.;]{0,30}\bor\b|\b${BODY_NAME}\b[^.;]{0,40}?${OR_ELSE}(?:\w+\s+){0,2}${STUDY_NAME}\b`,
+  'i',
 );
 
 /** Markers that cover what comes after them: "preferably in M&E", "Ideally, …", "Preferred: …". */
 const PREF_FORWARD = /\b(?:(?:preferably|preferable|ideally|bonus(?: points?)? if|(?:strong\s+)?preference (?:will be given to|for|to)|plus point if|diutamakan\s+(?:yang|calon|mereka)|lebih baik jika)(?!\w)|(?:advantage|a plus|bonus|preferred|nice[\s-]to[\s-]haves?|good[\s-]to[\s-]haves?)\s*(?:[:：]|\s*[-–—]\s*))/gi;
 /** Markers that cover what comes before them: "… is an advantage", "Lesen D diutamakan", "…者优先". */
-const PREF_BACKWARD = /\b(?:highly valued|(?:is|are|will be) valued|(?:is|are|will be|would be) (?:very |particularly |especially )?(?:useful|helpful)|beneficial|an asset|advantage(?:ous|s)?|preferred|preferable|a plus|plus point|bonus|nice[\s-]to[\s-]have|good[\s-]to[\s-]have|desirable|desired|would be great|not mandatory|optional|diutamakan|kelebihan|digalakkan|lebih baik|encouraged to apply)\b|(?<=[(（]\s*)plus(?=\s*[)）])|\badvantag\w*…|优先|加分|者佳/gi;
+const PREF_BACKWARD = /\b(?:highly valued|(?:is|are|will be) valued|(?:is|are|will be|would be) (?:very |particularly |especially )?(?:useful|helpful)|beneficial|an asset|advantage(?:ous|s)?|preferred|preferable|a plus|(?:big|strong|huge|major|definite) plus|plus point|bonus|nice[\s-]to[\s-]have|good[\s-]to[\s-]have|desirable|desired|would be great|not mandatory|optional|diutamakan|kelebihan|digalakkan|lebih baik|encouraged to apply)\b|(?<=[(（]\s*)plus(?=\s*[)）])|\badvantag\w*…|优先|加分|者佳/gi;
 /** Brackets whose leading word marks the parenthetical as a preference ("(preferred to enhance ...)"). */
 const BRACKET_PREF_LEAD = /^\s*(?:preferred|preferable|advantage(?:ous)?|a plus|plus|optional|bonus|desirable|nice[\s-]to[\s-]have|good[\s-]to[\s-]have)\b/i;
 /** Words that may sit between list items and the marker without starting a new clause. */
 const LIST_GLUE = /^(?:and|or|&|\/|is|are|an|a|will|would|be|considered|as|added|also|very|much|definitely|highly|strongly|the|in|of|related|relevant|fields?|disciplines?|equivalent|any|etc|similar|others?|certifications?|certificates?|qualifications?|knowledge|skills?|tools?|software|systems?|platforms?|frameworks?|dan|atau|adalah|akan|dalam|satu|suatu|such|like|including|e\.?g\.?|i\.?e\.?|etc\.?)$/i;
 
 /** "… is an added advantage.", "… would be advantageous!", "… considered a plus", "… adalah satu kelebihan". */
-const PREF_END = /\b(?:is|are|will be|would be|considered|deemed|adalah|merupakan)?\s*(?:an?\s+|satu\s+)?(?:added\s+|big\s+|strong\s+|definite\s+)?(?:advantage(?:ous|s)?|a plus|plus|preferred|preferable|desirable|beneficial|useful|helpful|highly valued|valued|an asset|kelebihan|diutamakan)\s*[.!]*\s*$|\badvantag\w*…\s*$|(?:(?:者)?优先|(?:将是|是|为)?(?:巨大|很大)?优势|加分项|(?:者)?为佳)[。.]?\s*$/i;
+const PREF_END = /\b(?:is|are|will be|would be|considered|deemed|adalah|merupakan)?\s*(?:an?\s+|satu\s+)?(?:added\s+|big\s+|strong\s+|definite\s+|huge\s+|major\s+)?(?:advantage(?:ous|s)?|a plus|plus|preferred|preferable|desirable|ideal|beneficial|useful|helpful|highly valued|valued|an asset|kelebihan|diutamakan|(?:also\s+|strongly\s+)?(?:encouraged|welcomed?)(?:\s+to\s+apply)?)\s*[)）]?\s*[.!;；]*\s*$|\badvantag\w*…\s*$|(?:(?:者)?优先|(?:将是|是|为)?(?:巨大|很大)?优势|加分项|(?:者)?为佳)[。.]?\s*$/i;
 const HARD = /\b(?:must|required|mandatory|minimum|min\.?|at least|essential|compulsory|wajib|mesti)\b|必须/i;
 const REQ_EXPLICIT = /\b(?:required|mandatory|essential|compulsory|must|wajib|mesti)\b|必须/i;
 /** The sentence ends in a preference marker that speaks for all of it (not "English, any other language is a plus"). */
 function closesPreferred(s: string): boolean {
   const m = PREF_END.exec(s);
   if (!m) return false;
-  const before = s.slice(0, m.index);
+  // "…, and equipment (preferred).": the bracket holds only the marker.
+  const before = /[)）]/.test(m[0]) ? s.slice(0, m.index).replace(/[(（]\s*$/, '') : s.slice(0, m.index);
   if (HARD.test(before) || /[;；]|\s[-–—]\s/.test(before)) return false;
   if ((before.match(/[(（]/g) || []).length > (before.match(/[)）]/g) || []).length) return false;
   const clause = before.split(/[,，:：]/).pop() || '';
+  const commas = (before.match(/[,，]/g) || []).length;
   if (/，/.test(before) && /^\s*(?:有|具备|熟悉|会|懂)/.test(clause)) return false;
   // "Fluent in English, proficiency of other language(s) will be an advantage" and "spoken English,
   // and written is preferred" put the marker on a clause of its own; "A, B, and shop drawings will be
   // an advantage" is one list (an Oxford comma).
-  if (before.length > clause.length && (/^\s*[\w-]+\s+(?:of|in)\s+(?:an?\s+|any\s+)?(?:other|additional|further|extra|another)\b/i.test(clause) || /^\s*(?:but|while)\s+(?!or\b)|^\s*and\s+[\w-]+\s*$/i.test(clause))) return false;
+  if (before.length > clause.length && (/^\s*[\w-]+\s+(?:of|in)\s+(?:an?\s+|any\s+)?(?:other|additional|further|extra|another)\b/i.test(clause) || /^\s*(?:but|while)\s+(?!or\b)/i.test(clause) || (commas < 2 && /^\s*and\s+[\w-]+\s*$/i.test(clause)))) return false;
   return !/^\s*(?:(?:any|an?|the)\s+)?(?:other|additional|further|more|extra|another)\b/i.test(clause);
 }
+
+const clauseBefore = (s: string, at: number): number => Math.max(...[',', ';', ':', '，', '；', '：'].map((c) => s.lastIndexOf(c, at - 1))) + 1;
 
 type Span = [number, number];
 const MARKER_ONLY = /^\s*(?:(?:is|are|will be|would be)\s+)?(?:an?\s+)?(?:added\s+|big\s+)?(?:advantage(?:ous)?|preferred|preferable|plus|a plus|optional|bonus|desirable|nice to have|good to have|diutamakan|kelebihan|if any|if applicable|优先)\s*$/i;
@@ -640,6 +715,8 @@ export function strengthAt(sen: Pick<Sentence, 'kind' | 'text'>, start: number, 
       if (REQ_EXPLICIT.test(afterItem) && /\b(?:and|while|but)\b/i.test(s.slice(end, i))) continue;
       return 'p';
     }
+    // "Minimum 2 years with SAP, and SQL is a plus": a clause that sets a minimum is no part of the wish after it.
+    if (/\b(?:minimum|min\.?|at least)\s/i.test(s.slice(clauseBefore(s, start), start))) continue;
     // Every clause between the item and the marker's clause must be a plain list of items, and
     // the item must end its own clause ("Knowledge of A, B and C is a plus" covers A).
     const bounds = [end, ...marks];
@@ -674,7 +751,7 @@ export function negatedAt(s: string, start: number): boolean {
  * related" names fields of study, not skills the candidate must have (labelling rule).
  */
 // Also an industry list ("Experience across industries, such as retail, logistics and telecommunications").
-const SUBJECT_OPEN = /\b(?:degree|diploma|bachelor(?:'|’)?s?|master(?:'|’)?s?|ph\.?d|doctorate|nitec|graduate|major(?:ing)?|qualifications?|ijazah|sijil|certificate|b\.?sc|m\.?sc|b\.?eng|m\.?eng|b\.?tech|m\.?tech|b\.?comp|m\.?comp|b\.?com|bba)\b[^.;:]{0,50}?\b(?:in|of|dalam)\b|\b(?:students?|undergraduates?|graduates?)\s+(?:pursuing|studying|majoring in|in|of|from)\b|\bcurrently (?:pursuing|studying)\b|\b(?:industries|sectors)\b[\s,]{0,3}(?:such as|including|like|e\.g\.)/gi;
+const SUBJECT_OPEN = /\b(?:degree|diploma|bachelor(?:'|’)?s?|master(?:'|’)?s?|ph\.?d|doctorate|nitec|graduate|major(?:ing)?|qualifications?|ijazah|sijil|certificate|b\.?sc|m\.?sc|b\.?eng|m\.?eng|b\.?tech|m\.?tech|b\.?comp|m\.?comp|b\.?com|bba)\b[^.;:]{0,50}?\b(?:in|of|dalam)\b|\b(?:students?|undergraduates?|graduates?)\s+(?:pursuing|studying|majoring in|in|of|from)\b|\bcurrently (?:pursuing|studying)\b|\bstudies (?:in|involving)\b|\b(?:ph\.d|b\.sc|m\.sc|b\.eng|m\.eng)\.\s+(?:degree\s+)?in\b|\b(?:industries|sectors)\b[\s,]{0,3}(?:such as|including|like|e\.g\.)/gi;
 const SUBJECT_OPEN_CS = /(?<![A-Za-z])(?:B\.?S\.?|M\.?S\.?|B\.?A\.?|M\.?A\.?|B\.?E\.?)(?![A-Za-z])(?!\s+(?:Excel|Word|Office|SQL|Project|Access|Teams|Dynamics|PowerPoint|Visio|SharePoint|Azure|Windows|365|Exchange|Server|Outlook|OneNote|Power\s*BI|Fabric|Intune|Defender|Sentinel|Copilot|DOS)\b)[^.;:]{0,35}?\b(?:in|of)\b/g;
 const SUBJECT_CLOSE = /[.;:]|\b(?:with|having|who|plus|and (?:at least|minimum|min\.?|\d)|experience|knowledge|years?)\b/i;
 /** "Accounting or Business Administration qualifications", "Accounting diploma or degree": the subject comes first. */
@@ -825,25 +902,46 @@ function coordinatedEngineeringHits(s: string, existing: Hit[], taken: Span[]): 
  * and A level, STPM, Nitec, ITE, GCE N/O level, SKM and "Sijil" are secondary-level (1).
  */
 const EDU_STRONG: Array<[number, RegExp]> = [
-  [5, /\bph\.?\s?d\b\.?|\bdoctorate\b|\bdoctoral degree\b|博士/gi],
-  [4, /\bmaster(?:'|’)?s\b(?!\s+of\s+(?:their|our|your|his|her|its|the\s+(?:craft|trade|art\b)))(?:\s+degree)?|\bmaster(?:\s+degree|\s+of\s+(?:science|arts|engineering|business|technology|computer|information|finance|management|public|laws?|education|data)\b|\s+in\b)|\bmba\b|\bm\.sc\b|\bmsc\b|\bm\.?eng\b|\bpost-?\s?graduate degree\b|\bsarjana(?! muda)\b|硕士|研究生/gi],
-  [3, /\bgraduate diploma\b|\bbachelor(?:'|’)?s?(?:\s+degree)?|\bundergraduate degree\b|\bundergraduate\b(?=\s+(?:or|\/)\s+post-?\s?graduate\s+degree)|\b(?:university|tertiary) (?:degree|graduates?)\b|\buniversity graduate\b|\btertiary (?:education(?!\s+institution)|qualifications?)\b|\bb\.?sc\b|\bb\.?eng\b|\bijazah(?: sarjana muda)?\b|\bsarjana muda\b|本科|学士|\bdegree\b|大学学位|本科学位|学位/gi],
-  [2, /\b(?:advanced\s+|higher\s+)?diploma\b|\bdi\s*ploma\b|\bassociate(?:'|’)?s? degree\b|\bassociate\b(?=\s+or\s+bachelor)|\b(?:2|two)[\s-]year degree\b|\bpolytechnic\b|\bdip\b\.?|\bDKM\b|\bDVM\b|\bDLKM\b|大专|专科|大专文凭|专科文凭|(?:相关(?:科系|专业)|专业|科系)文凭|理工学院/gi],
-  [1, /\b(?:spmv?|stpm|pt3|pmr|upsr|skm)\b|\b(?:higher\s+)?nitec\b|\bhigh school\b(?:\s+(?:diploma|graduate|certificate))?|\bsecondary\s*(?:school|education|level|4|5|or higher|and above)\b|\bmatriculation\b|\bfoundation (?:studies|programme|program|course|year)\b|\bprofessional certificate\b|高中|中学(?!习)|中专|初中/gi],
+  [5, /\bph\.?\s?d\b\.?(?:\s+degree\b)?|\bdoctorate\b(?:\s+degree\b)?|\bdoctoral\s+degree\b|博士/gi],
+  [4, /\bmaster(?:'|’)?s\b(?!\s+of\s+(?:their|our|your|his|her|its|the\s+(?:craft|trade|art\b)))(?:\s+degree)?|\bmaster(?:\s+degree|\s+of\s+(?:science|arts|engineering|business|technology|computer|information|finance|management|public|laws?|education|data)\b|\s+in\b)|\bmba\b|\bm\.sc\b|\bmsc\b|\bm\.\s?eng\b|\bpost-?\s?graduate degree\b|\bsarjana(?! muda)\b|硕士|研究生/gi],
+  [3, /\b(?:post-?\s?)?graduate diploma\b|\bbachelor(?:'|’)?s?(?:\s+degree)?|\bundergraduate degree\b|\bundergraduate\b(?=\s+(?:or|\/)\s+post-?\s?graduate\s+degree)|\b(?:university|tertiary) (?:degree|graduates?)\b|\buniversity graduate\b|\btertiary (?:education(?!\s+institution)|qualifications?)\b|\bb\.?sc\b|\bb\.?eng\b|\bijazah(?: sarjana muda)?\b|\bsarjana muda\b|本科|学士|\bdegree\b|大学学位|本科学位|学位/gi],
+  [2, /\b(?:advanced\s+|higher\s+)?diploma\b|\bdi\s*ploma\b|\bassociate(?:'|’)?s? degree\b|\bassociate\b(?=\s+or\s+bachelor)|\b(?:2|two)[\s-]year degree\b|\bpolytechnic\b(?!\s*\)?\s*(?:environments?|campus(?:es)?|premises|sites?)\b)|\bdip\b\.?|\bDKM\b|\bDVM\b|\bDLKM\b|大专|专科|大专文凭|专科文凭|(?:相关(?:科系|专业)|专业|科系)文凭|理工学院/gi],
+  // Lower secondary and primary: every adult here has it or is not asked for more, so such a line asks for no schooling.
+  [0, /\b(?:pt3|pmr|upsr|psle|primary (?:school|education))\b|\bprimary\b(?=\s*(?:or|\/|,|&)\s*(?:lower\s+)?secondary)|\b(?:form|tingkatan)\s*(?:3|three|tiga)\b(?!\s*(?:-|–|to|&|and|\/|hingga)\s*(?:form\s*|tingkatan\s*)?(?:4|5|6))|初中/gi],
+  [1, /\b(?:spmv?|stpm|skm)\b|\b(?:higher\s+)?nitec\b|\bhigh school\b(?!\s+(?:students?|pupils?|teach))(?:\s+(?:diploma|graduate|certificate))?|\bsecondary\s*(?:school|education|level|4|5|or higher|and above)\b(?!\s+(?:students?|pupils?|teach))|\bmatriculation\b|\bfoundation (?:studies|programme|program|course|year)\b|\bprofessional certificate\b|高中|中学(?!习)|中专/gi],
   // Capitals only: short degree acronyms (avoid MS Excel/Word/SQL, BE A GREAT FIT, BE and MOBILE).
-  [4, /(?<![A-Za-z])(?:M\.S\.(?=\s|[,;/)]|$)|M\.S(?=\s*[,;/):]|\s+(?:in|of|or|degree)\b|$)|MS(?=\s*(?:\/|,?\s*\bor\b)\s*(?:Ph\.?D|BS|B\.S\.?|BA|B\.A\.?|MBA)\b|\s+(?:in|of)\s+(?!Excel\b|Word\b|Office\b|SQL\b|Project\b|Access\b|Teams\b|Dynamics\b|PowerPoint\b|Visio\b|SharePoint\b|Azure\b|Windows\b|365\b|Exchange\b|Server\b|Outlook\b|OneNote\b|Power\s*BI\b|Fabric\b|Intune\b|Defender\b|Sentinel\b|Copilot\b|DOS\b|Apps?\b|List\b)[A-Z]|\s+[Dd]egree\b)|M\.A\.(?=\s|[,;/)]|$)|M\.?Tech\.?(?![A-Za-z])|M\.?Comp\.?(?![A-Za-z])|M\.?Phil\.?(?![A-Za-z]))/g],
+  [4, /(?<![A-Za-z])(?:M\.S\.(?=\s|[,;/)]|$)|M\.S(?=\s*[,;/):]|\s+(?:in|of|or|degree)\b|$)|MS(?=\s*(?:\/|,?\s*\bor\b)\s*(?:Ph\.?D|BS|B\.S\.?|BA|B\.A\.?|MBA)\b|\s+(?:in|of)\s+(?!Excel\b|Word\b|Office\b|SQL\b|Project\b|Access\b|Teams\b|Dynamics\b|PowerPoint\b|Visio\b|SharePoint\b|Azure\b|Windows\b|365\b|Exchange\b|Server\b|Outlook\b|OneNote\b|Power\s*BI\b|Fabric\b|Intune\b|Defender\b|Sentinel\b|Copilot\b|DOS\b|Apps?\b|List\b)[A-Z]|\s+[Dd]egree\b)|M\.A\.(?=\s|[,;/)]|$)|MEng(?![A-Za-z])|M\.?Tech\.?(?![A-Za-z])|M\.?Comp\.?(?![A-Za-z])|M\.?Phil\.?(?![A-Za-z]))/g],
   [3, /(?<![A-Za-z])(?:B\.S\.(?=\s|[,;/)]|$)|B\.S(?=\s*[,;/):]|\s+(?:in|of|or|and|degree|holder|from)\b|$)|BS(?=\s*(?:\/|,?\s*\bor\b)\s*(?:MS|M\.S\.?|BA|B\.A\.?|M\.?Sc|B\.?Sc|equivalent)\b|\s+(?:in|of)\s+[A-Z]|\s+[Dd]egree\b|\s+holder\b|\s*,\s*or\s+MS\b)|BA\s*\/\s*BS(?![A-Za-z])|BS\s*\/\s*BA(?![A-Za-z])|B\.A\.(?=\s|[,;/)]|$)|B\.E\.(?=\s|[,;/)]|$)|BE(?=\s*(?:\/|\bor\b)\s*(?:ME|M\.E\.?|M\.?Eng\.?|M\.?Tech)\b)|B\.?Tech\.?(?![A-Za-z])|B\.?Comp\.?(?![A-Za-z])|B\.?CS(?![A-Za-z])|B\.?IT(?=\s+(?:in|of|degree|holder|from)\b|\s*\/)|BBA(?![A-Za-z])|B\.?Com\.?(?![A-Za-z]))/g],
   // Capitals only: "A Level" is a qualification, "a level of" is not. Quoted forms: “O” Level, "O" Levels.
-  [1, /\b(?:GCE|G\.C\.E)\b\.?(?:\s*['‘’"“”]?[OAN](?:\s*\/\s*[OAN])?['‘’"“”]?\s*[-\s]?[Ll]evels?)?|(?:^|(?<![A-Za-z0-9]))['‘’"“”]?[OAN](?:\s*\/\s*[OAN])?['‘’"“”]?\s*[-\s]?[Ll]evels?\b(?!\s+of\b)|\bITE\b|\bNTC\b/g],
+  [1, /\b(?:GCE|G\.C\.E)\b\.?(?:\s*['‘’"“”]?[OAN](?:\s*\/\s*[OAN])?['‘’"“”]?\s*[-\s]?[Ll]evels?)?|(?:^|(?<![A-Za-z0-9]))['‘’"“”]?[OAN](?:\s*\/\s*[OAN])?['‘’"“”]?\s*[-\s]?[Ll]evels?\b(?!\s+(?:of\b|[A-F]\s+academic|\d))|\bITE\b|\bNTC\b/g],
 ];
 /** Weak words that count only inside a list of levels ("SPM / Certificate / Diploma") or after "at least". */
 const EDU_WEAK = /\b(?:certificate|secondary|sijil)\b/gi;
-const NOT_EDU = /\b(?:degree of\b|(?:high|great|significant|reasonable|fair|some|certain|moderate|to a)\s+degree|(?:360|180)\s*[- ]?degree|\d+\s*degrees?\b|degree (?:students?|programmes?|courses?) (?:at|from)|accredited degree (?:programmes?|programs?)|scrum master|skm (?:software|power\s*tools?|ptw)|dip (?:the|it|in|into|fried|food|chicken|ice|sauces?)\b|master (?:data|plan|schedule|file|list|record|class|chef|craftsman|of ceremonies|planner|scheduler|trainer|technician)|mastering|mastery|diploma (?:students?|programmes?) (?:at|from))/gi;
+const NOT_EDU = /\b(?:master(?:'|’)?s? certificate of competency|degree of\b|(?:high|great|significant|reasonable|fair|some|certain|moderate|to a)\s+degree|(?:360|180)\s*[- ]?degree|\d+\s*degrees?\b|degree (?:students?|programmes?|courses?) (?:at|from)|accredited degree (?:programmes?|programs?)|scrum master|skm (?:software|power\s*tools?|ptw)|dip (?:the|it|in|into|fried|food|chicken|ice|sauces?)\b|master (?:data|plan|schedule|file|list|record|class|chef|craftsman|of ceremonies|planner|scheduler|trainer|technician)|mastering|mastery|diploma (?:students?|programmes?) (?:at|from)|\bIB diploma\b|international baccalaureate(?:\s*\(IB\))?\s+diploma\b|admissions?\b.{0,40}\bmatriculation|matriculation (?:matters|to graduation|ceremon(?:y|ies)|numbers?|exercise))/gi;
+
+/** Studies the employer pays for are a perk: "Financial assistance for graduate and MBA programs". */
+const STUDY_PERK = /\b(?:financial (?:assistance|support|aid)|tuition (?:assistance|reimbursement|support|fees?)|education(?:al)? (?:assistance|sponsorship|reimbursement|subsid(?:y|ies)))\b/i;
+/** "Fresh degree holders welcome to apply" invites, it does not demand. */
+const HOLDERS_WELCOME = /\b(?:polytechnic\s+graduates?|(?:degree|diploma)\s+(?:holders?|graduates?))\b[^.;]{0,30}\bwelcomed?\b/i;
+
+/**
+ * A line about what is taught, or about a school, names the school: "teach at secondary level", "reports to the High School
+ * Principal", "Name of Authority: Dunman High School". It asks for that schooling only beside a word for the paper itself.
+ */
+const TAUGHT = /\b(?:teach\w*|taught|tutor\w*|lecturer|lecturing|lessons?|curricul(?:um|a)|syllab(?:us|i)|igcse|ibdp|coaching|name of authority|reports? to|school (?:vice )?principals?|vice principal|university advisor|school (?:leadership )?team)\b/i;
+const PAPER_BEFORE = /\b(?:min(?:imum)?\b\.?|at least|possess\w*|completed|holds?|holding|obtained|pass(?:ed)?|qualifications?|education(?: level)?\s*:|sekurang[\w-]*)(?!\s*(?:of\s+)?\(?(?:\d|one|two|three|four|five)\b)[^.;]{0,30}$/i;
+const PAPER_AFTER = /^['’”"]?\s*(?:\/\s*\w+\s*)?(?:certificates?|cert\b|diploma|or (?:its )?(?:equivalent|above|higher)|and above|&\s*above|leavers?|holders?|qualifications?|graduates?|education|results?|students? (?:are )?(?:welcome|waiting))\b/i;
+const LIST_GAP = /^\s*(?:\/|,|or\b|atau\b)[\s/,]*(?:or\b|atau\b)?\s*(?:a\s+)?$/i;
+/** "Teach GCE O and A Level", "tutor N / O Level students": a list of levels taught, not of papers asked. */
+const TAUGHT_LIST = /\b(?:teach(?:es|ing)?|taught|tutor(?:ing)?|lessons?)\b[^.;]{0,60}\b(?:levels?|igcse|spm|stpm|school)\b/i;
+/** "Teaching experience in diploma and degree programmes" says where, not what paper is asked. */
+const TAUGHT_COURSES = /\b(?:foundation|diploma|degree|bachelor(?:'|’)?s?|undergraduate)(?:\s*(?:,|\/|and|&|or)\s*(?:diploma|degree|bachelor(?:'|’)?s?|postgraduate|master(?:'|’)?s?|undergraduate))*\s+(?:programmes?|programs?|courses?|students?|modules?|levels?)\b/gi;
 
 interface EduHit { tier: number; start: number; end: number }
 
 function educationHits(s: string): EduHit[] {
-  const blocked: Span[] = [...s.matchAll(NOT_EDU)].map((m) => [m.index!, m.index! + m[0].length]);
+  const taught = TAUGHT.test(s);
+  const blocked: Span[] = [...s.matchAll(NOT_EDU), ...(taught ? s.matchAll(TAUGHT_COURSES) : [])].map((m) => [m.index!, m.index! + m[0].length]);
   const hits: EduHit[] = [];
   const free = (a: number, b: number) => !hits.some((h) => a < h.end && b > h.start) && !blocked.some(([x, y]) => a < y && b > x);
   // Longest phrases first so "graduate diploma" (3) and "high school diploma" (1) win over "diploma".
@@ -851,7 +949,12 @@ function educationHits(s: string): EduHit[] {
   for (const [tier, re] of EDU_STRONG) for (const m of s.matchAll(re)) found.push({ tier, start: m.index!, end: m.index! + m[0].trimEnd().length });
   found.sort((a, b) => b.end - b.start - (a.end - a.start));
   // "PSLE holders, without O-Levels / N-Levels are welcome" does not ask for O level.
-  for (const h of found) if (free(h.start, h.end) && !negatedAt(s, h.start)) hits.push(h);
+  for (const h of found) {
+    if (!free(h.start, h.end) || negatedAt(s, h.start)) continue;
+    if (taught && h.tier === 1 && !PAPER_BEFORE.test(s.slice(0, h.start)) && !PAPER_AFTER.test(s.slice(h.end))
+      && !found.some((o) => o !== h && LIST_GAP.test(o.end <= h.start ? s.slice(o.end, h.start) : s.slice(h.end, o.start)) && !TAUGHT_LIST.test(s))) continue;
+    hits.push(h);
+  }
   // "Secondary or higher education" and "SPM / Certificate / Diploma" are levels; "Food handler certificate" is not.
   for (const m of s.matchAll(EDU_WEAK)) {
     const [a, b] = [m.index!, m.index! + m[0].length];
@@ -908,6 +1011,9 @@ function proofIds(s: string, used: Span[], shorts: ReadonlyMap<string, string>):
     .map((h) => h.id);
 }
 
+/** The learner and the helper of a paper holder need none. */
+const HELPS_THE_HOLDER = /\b(?:intern(?:ship)?|trainees?|apprentices?|assistants?|helpers?|juniors?|pelatih|pembantu|penolong|perantis|praktikal|coordinator|recruiter|trainer|lecturer)\b/i;
+
 export function extractRequirements(input: ExtractInput): JobReqs {
   const text = String(input.description || '');
   const cc = String(input.cc || '').toUpperCase();
@@ -936,7 +1042,7 @@ export function extractRequirements(input: ExtractInput): JobReqs {
   // the job does, not what the ad asks; they are read after the rest.
   const duties: Req[] = [];
   const proofs: string[] = [];
-  const edu: Array<{ tier: number; q: string; s: Strength; alt: number[] }> = [];
+  const edu: Array<{ tier: number; q: string; s: Strength; alt: number[]; g?: number }> = [];
   const yrs: Array<{ n: number; q: string; s: Strength }> = [];
 
   for (const sen of readable(sentences, structured)) {
@@ -951,6 +1057,7 @@ export function extractRequirements(input: ExtractInput): JobReqs {
     const dictHits = dictionaryHits(s, shouting, names, false, shorts).filter((h) => !taken.some(([a, b]) => h.start < b && h.end > a));
     const hits = conditionsOnly ? dictHits : [...dictHits, ...coordinatedSkillHits(s, dictHits, taken)];
     const subjects = subjectSpans(s);
+    const departments = departmentSpans(s);
     if (!conditionsOnly && !isOffer(s)) proofs.push(...proofIds(s, [...taken, ...subjects, ...hits.map((h) => [h.start, h.end] as Span)], shorts));
     // A duty-section line still asks for education unless it is a task ("Train staff with a diploma …" is rare).
     const eduHits = conditionsOnly || (sen.kind === 'duty' && DUTY_VERB.test(s)) ? [] : educationHits(s);
@@ -969,7 +1076,7 @@ export function extractRequirements(input: ExtractInput): JobReqs {
       // 'SPM / O Level / SKM Level 1 … or Equivalent' lists education alternatives, not a permit ask.
       if (h.id === 'permit:skm' && (eduHits.length > 1 || /\b(?:SPM|O[\s-]?Levels?|Diploma)\b/i.test(s))) continue;
       // "Degree in Computer Science, Information Technology" names a field of study.
-      if (h.t === 'skill' && subjects.some(([a, b]) => h.start >= a && h.end <= b)) continue;
+      if (h.t === 'skill' && [...subjects, ...departments].some(([a, b]) => h.start >= a && h.end <= b)) continue;
       // A duty that mentions overtime ("Monitor staff schedules, overtime") is not a condition of the job.
       if (h.t === 'condition' && sen.kind === 'duty' && !CONDITION_CUE.test(s) && !DUTY_COND_ALLOWED.has(h.id)) continue;
       if (h.id === 'condition:shift' && (NOT_A_SHIFT.test(s) || ((sen.kind === 'duty' || sen.kind === 'none') && !SHIFT_PATTERN.test(s)))) continue;
@@ -1069,23 +1176,33 @@ export function extractRequirements(input: ExtractInput): JobReqs {
     // Alternatives joined by "or" / "/" / "atau" inside one sentence share a group
     // ("English or Mandarin", "forklift or reach truck licence").
     const dutyOnly = isDutyOnly(sen);
+    const orDegree = eduHits.some((h) => h.tier >= 2) && kept.some((h) => ACCOUNTING_BODY.has(h.id)) && DEGREE_OR_BODY.test(s) ? ++group : undefined;
     for (const run of alternativeRuns(s, kept)) {
-      const g = run.length > 1 ? ++group : undefined;
+      const or = run.length > 1 ? ++group : undefined;
       for (const h of run) {
-        const r: Req = { t: h.t, id: h.id, q: quoteAround(s, h.start, h.end), s: strengthAt(sen, h.start, h.end, spans), ...(g ? { g } : {}), src: 'rule' };
+        const g = orDegree && ACCOUNTING_BODY.has(h.id) ? orDegree : or;
+        // "Mandarin is an advantage for serving Mandarin-speaking clients" names it twice and asks for it once.
+        const wish = kept.some((o) => o.id === h.id && strengthAt(sen, o.start, o.end, spans) === 'p');
+        const r: Req = { t: h.t, id: h.id, q: quoteAround(s, h.start, h.end), s: wish ? 'p' : strengthAt(sen, h.start, h.end, spans), ...(g ? { g } : {}), src: 'rule' };
         if (dutyOnly && (SKILL_TYPES.has(h.t) || (h.t === 'permit_cert' && DUTY_VERB.test(s)))) duties.push(r);
         else add(r, sen.kind);
       }
     }
 
-    if (eduHits.length && !(/\bpolytechnic\s+graduates?\b[^.;]{0,30}\bwelcome\b/i.test(s) && !/\b(?:required|must|minimum)\b/i.test(s))) {
-      const low = eduHits.reduce((a, b) => (b.tier < a.tier ? b : a));
+    if (eduHits.length && !STUDY_PERK.test(s) && !(HOLDERS_WELCOME.test(s) && !/\b(?:required|must|min(?:imum|\.)?|at least)\b/i.test(s))) {
+      // "SPM/PMR with a Certificate or Diploma": school is not all they ask.
+      const named = /\bwith\s+(?:an?\s+)?(?:cert|dip|degree)/i.test(s) && eduHits.some((h) => h.tier >= 2) ? eduHits.filter((h) => h.tier) : eduHits;
+      const low = named.reduce((a, b) => (b.tier < a.tier ? b : a));
+      if (low.tier) {
       const want = strengthAt(sen, low.start, low.end, spans);
       // A list of levels ("Diploma or Degree", "Minimum Nitec / Diploma", "Bachelor's or Master's")
       // names every accepted level, one group; a level the line only
       // prefers ("Degree; a Master's is a plus") is not one of them. A "Graduate Diploma" is not the degree option.
       const alt = [...new Set(eduHits.filter((h) => !/graduate diploma/i.test(s.slice(h.start, h.end)) && strengthAt(sen, h.start, h.end, spans) === want).map((h) => h.tier))].sort();
-      edu.push({ tier: low.tier, q: s, s: want, alt: alt.length ? alt : [low.tier] });
+      edu.push({ tier: low.tier, q: s, s: want, alt: alt.length ? alt : [low.tier], g: orDegree });
+      }
+      // "PMR or SPM": PMR will do, so SPM is named but never missing.
+      else if (eduHits.some((h) => h.tier === 1) && !TAUGHT_LEVEL.test(s)) edu.push({ tier: 1, q: s, s: 'p', alt: [1] });
     }
     if (yearHits.length) {
       // "8–12 years in IT with at least 5 in cloud" asks for 8; "5 years with a Bachelor's or 3 with a Master's" for 3.
@@ -1093,7 +1210,7 @@ export function extractRequirements(input: ExtractInput): JobReqs {
       // ("6–7 years of advertising or media sales experience, including a minimum of 2 years …").
       const alternatives = yearHits.slice(1).some((h, k) => /\b(?:or|OR)\b[^.;,]{0,25}$/.test(s.slice(yearHits[k].end, h.start)));
       const pick = yearHits.reduce((a, b) => ((alternatives ? b.n < a.n : b.n > a.n) ? b : a));
-      const freshAlt = /\b(?:or\s+(?:open\s+to\s+)?fresh\s+grad(?:uate)?s?|fresh\s+grad(?:uate)?s?\s+(?:are\s+)?(?:welcome|encouraged|considered))\b/i.test(s);
+      const freshAlt = /\b(?:or\s+(?:open\s+to\s+)?fresh(?:\s+grad(?:uate[ds]?)?s?|ers|ies)|(?:fresh\s+grad(?:uate[ds]?)?s?|freshers|freshies)\s+(?:(?:are|is|also|may|can|will be|with (?![\w ]*experience)[\w ]{3,30})\s+){0,3}(?:welcomed?|encouraged|considered|apply|accepted|ok))\b/i.test(s);
       yrs.push({ n: pick.n, q: s, s: freshAlt ? 'p' : strengthAt(sen, pick.start, pick.end, spans) });
     }
   }
@@ -1113,7 +1230,7 @@ export function extractRequirements(input: ExtractInput): JobReqs {
     const list = edu.filter((e) => e.s === want);
     if (!list.length) continue;
     const low = list.reduce((a, b) => (b.tier < a.tier ? b : a));
-    const g = low.alt.length > 1 ? ++group : undefined;
+    const g = low.g ?? (low.alt.length > 1 ? ++group : undefined);
     for (const tier of low.alt) add({ t: 'education', id: `education:${EDU_LEVEL[tier]}`, q: low.q, s: want, n: tier, ...(g ? { g } : {}), src: 'rule' });
     break;
   }
@@ -1126,7 +1243,16 @@ export function extractRequirements(input: ExtractInput): JobReqs {
     break;
   }
 
-  const r = [...out.values()].filter((x) => quoteInAd(x.q, text));
+  // "Wireman PW4", "CHARGEMAN A4", "Registered Counsellor": the title asks for the paper, whether or not the text says it again.
+  const title = String(input.title || '');
+  if (!HELPS_THE_HOLDER.test(title)) {
+    const named = dictionaryHits(title, false, names).filter((h) => h.t === 'permit_cert' && (POST_PAPERS.has(h.id) || /\b(?:must|wajib|mesti)\b/i.test(title)));
+    const ids = [...new Set(named.map((h) => h.id))].filter((id) => !out.has(id));
+    const g = ids.length > 1 ? ++group : undefined;
+    if (ids.length && !named.some((h) => out.has(h.id))) for (const id of ids) add({ t: 'permit_cert', id, q: collapse(title), s: 'r', ...(g ? { g } : {}), src: 'rule' });
+  }
+
+  const r = [...out.values()].filter((x) => quoteInAd(x.q, `${title}\n${text}`));
   let c = text.length < 200 ? 0.2 : structured ? 0.85 : 0.55;
   if (!r.length) c = Math.min(c, 0.15);
   else if (r.length === 1) c = Math.min(c, 0.45);
